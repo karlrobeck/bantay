@@ -6,11 +6,11 @@ in [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens); the gra
 [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax).
 
 Keywords are case-sensitive. Active keywords and words reserved for future use are reserved for
-user-defined identifiers: rule IDs, path capture names, and metavariable names cannot be active or
-future-reserved keywords. **UAST field names and built-in named-argument keys are contextual
-identifiers**, not user-defined identifiers: both keyword spellings (`pattern`, and so on) and
-ordinary contextual identifiers (`entries`, `raw`, `language`, `test`, `file`, and so on) are
-accepted in those positions. The words `file`, `entries`, `raw`, `language`, and `test` were removed
+user-defined identifiers: rule IDs, path capture names, and user-defined metavariable names cannot
+be active or future-reserved keywords. **UAST field names and built-in named-argument keys are
+contextual identifiers**, not user-defined identifiers: both keyword spellings (`pattern`, and so
+on) and ordinary contextual identifiers (`entries`, `raw`, `language`, `test`, `file`, and so on)
+are accepted in those positions. The words `file`, `entries`, `raw`, `language`, and `test` were removed
 from the reserved-for-future list: they are contextual identifiers, not reserved keywords, and may
 also be used elsewhere as ordinary identifiers, though using them as user identifiers is
 discouraged.
@@ -80,9 +80,9 @@ elsewhere in the grammar.
 Enum values are strings, not keywords: `"error"`, `"warn"`, `"info"`, `"hint"`, `"off"`, `"safe"`,
 `"unsafe"`, `"2020-12"`, `"draft-07"`, `"draft-04"`.
 
-Predefined metavariables are not keywords: `$program` (code root node), `$document` (document root
-node), and `$filename` (current repository-relative path). `$bantay_*` metavariable names are
-reserved. UAST node kinds and field names are documented in
+Predefined metavariables are not keywords or user-defined identifiers: `$program` (code root node),
+`$document` (document root node), and `$filename` (current repository-relative path). `$bantay_*`
+metavariable names are reserved. UAST node kinds and field names are documented in
 [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST). Some field names are ordinary
 contextual identifiers removed from the reserved list (`entries`, `raw`, `language`, `test`), and
 some accept keyword spellings (`pattern`); both are valid because field names are contextual.
@@ -130,16 +130,19 @@ lets future versions add syntax without breaking existing rule files.
 - Keywords are matched case-sensitively: `Rule`, `WHERE`, and `Pattern` are identifiers, not
   keywords.
 - Active and future-reserved keywords cannot be used as rule IDs, path capture names, or
-  metavariable names. They are accepted as UAST field names and built-in named-argument keys, where
-  they are contextual identifiers. Contextual-only identifiers (`file`, `entries`, `raw`,
-  `language`, `test`) are not reserved keywords and remain usable as ordinary identifiers, though
-  using them as user identifiers is discouraged.
+  user-defined metavariable names. The predefined `$program`, `$document`, and `$filename`
+  metavariables are exempt; `$program` is valid even though `program` is an active keyword. Keywords
+  are accepted as UAST field names and built-in named-argument keys, where they are contextual
+  identifiers. Contextual-only identifiers (`file`, `entries`, `raw`, `language`, `test`) are not
+  reserved keywords and remain usable as ordinary identifiers, though using them as user identifiers
+  is discouraged.
 - Rule IDs use snake_case and should match the file name without the `.bantay` extension.
 - UAST node kinds, field names, capture names, language IDs, and profile IDs are generally
   identifiers rather than keywords, with two exceptions: `program` is both an active keyword and the
   code-root UAST kind/root pattern, and field names and named-argument keys accept keyword spellings
-  because those positions are contextual. Capture and metavariable names follow the reserved-keyword
-  restriction above (see [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) and
+  because those positions are contextual. Capture names and user-defined metavariable names follow
+  the reserved-keyword restriction above (see
+  [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) and
   [File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions)).
 - New keywords require a specification update here and in
   [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens) before implementation.

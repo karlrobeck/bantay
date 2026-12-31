@@ -22,7 +22,7 @@ rulebase = ["rules"]
 # Target languages for pattern rules. Defaults to all eight supported languages.
 languages = ["rust", "typescript", "javascript", "json", "yaml", "toml", "xml", "html"]
 
-# Repository path filters applied to every rule kind. Defaults: include all, exclude none.
+# Repository path filters applied to every rule kind and [[schemas]] mappings. Defaults: include all, exclude none.
 include = ["**"]
 exclude = ["target/**", "node_modules/**", "dist/**", ".git/**"]
 
@@ -117,8 +117,9 @@ report one diagnostic per violation. They are independent of bundled profiles; s
 - `level = "off"` (in config or rule metadata) disables the rule; disabled rules still undergo
   structural/metadata validation and any family/snippet checks that apply to their effective
   language set.
-- Bare backtick snippets are valid only when the rule's effective language set is non-empty and has
-  exactly one code language. Snippets are invalid in data and markup rules.
+- When the rule's effective language set is non-empty, bare backtick snippets are valid only if it
+  has exactly one code language; rules with an empty effective set are skipped. Snippets are invalid
+  in data and markup rules.
 - When the effective language set is non-empty, a language-tagged snippet must name a language in
   the effective language set.
 

@@ -141,9 +141,10 @@ named_args     ::= named_arg ("," named_arg)* ","? ;
   UAST field names and built-in argument names are not user-defined identifiers; keyword spellings
   (`pattern`, and so on) and ordinary contextual identifiers (`entries`, `raw`, `language`, `test`,
   `file`, and so on) are accepted in these positions. Active and future-reserved keywords remain
-  reserved for user-defined identifiers: rule IDs, path capture names, and metavariable names that
-  match one are validation errors. The contextual-only words (`file`, `entries`, `raw`, `language`,
-  `test`) are not reserved keywords, but avoid using them as rule IDs.
+  reserved for user-defined identifiers: rule IDs, path capture names, and user-defined metavariable
+  names that match one are validation errors (the predefined `$program`, `$document`, and
+  `$filename` metavariables are exempt). The contextual-only words (`file`, `entries`, `raw`,
+  `language`, `test`) are not reserved keywords, but avoid using them as rule IDs.
 - `as` binds a named metavariable only. `$_` and `$...` are patterns (anonymous and spread
   metavariables); they cannot be bound with `as`, assigned, or listed as regex captures.
 - `list_pattern` lists may contain any pattern (ordered list pattern); `list_literal` lists in value
@@ -226,11 +227,12 @@ is non-empty, all of its languages belong to exactly one family:
 
 ### Code rules (`pattern`, code family)
 
-- **Snippets.** A **bare backtick snippet** is valid only when the effective language set is
-  non-empty and contains exactly one code language. Rules targeting several effective code languages
-  must use language-tagged snippets (`typescript"..."`) and/or UAST node patterns. A language-tagged
-  snippet matches only files of its tagged language; when the effective language set is non-empty,
-  its language must be in that set. Snippets are not valid in data or markup rules.
+- **Snippets.** Rules with an empty effective language set are skipped. Otherwise a **bare backtick
+  snippet** is valid only when the effective language set contains exactly one code language. Rules
+  targeting several effective code languages must use language-tagged snippets (`typescript"..."`)
+  and/or UAST node patterns. A language-tagged snippet matches only files of its tagged language;
+  its language must be in the effective language set. Snippets are not valid in data or markup
+  rules.
 - **Matching.** The top-level pattern is tested against every UAST node of the file in top-down,
   source order. A match succeeds when the pattern matches and all `where` conditions hold. Use
   `program(...)` or `contains`/`within` when a pattern must match the whole file or a relationship
@@ -367,19 +369,22 @@ above, is exhaustive for v0.1.0; the validator rejects:
 - a `schema(...)` call missing `file`, with unknown arguments, an unsupported dialect, a missing or
   invalid schema file, a remote schema reference, or a schema `$ref` escaping the repository root;
 - `sequential` anywhere except the top-level pattern;
-- `span` in a file/layout rule, `path` in a code/data/markup rule, or both on one diagnostic call;
-  layout rules cannot call `register_diagnostic` at all;
+- `span` in a file/layout rule, both `span` and `path` on one diagnostic call; layout rules cannot
+  call `register_diagnostic` at all;
+- with a non-empty effective language set: `path` in a code/data/markup rule;
 - a diagnostic call missing `span`/`path` or `message`, with unknown arguments, wrong argument value
   types, a `span` that is not a metavariable bound to a UAST node, a `path` that is not a path value
   (`$filename` or a `p"..."` literal), or an invalid severity/fix_kind value;
-- `fix_kind` or `=>` in a file/layout rule, `=>` in a `layout` block, or `fix_kind`/`=>` in a
-  data/markup-family rule;
-- `$program` outside code rules or `$document` outside data/markup-family rules (both are invalid in
-  file and layout rules);
+- `fix_kind` or `=>` in a file/layout rule, or `=>` in a `layout` block;
+- with a non-empty effective language set: `fix_kind` or `=>` in a data/markup-family rule;
+- `$program` or `$document` in a file or layout rule;
+- with a non-empty effective language set: `$program` in a data/markup-family rule or `$document` in
+  a code-family rule;
 - `$bantay_*` metavariable names;
-- an active or future-reserved keyword used as a rule ID, path capture name, or metavariable name
-  (contextual-only identifiers such as `file` and `entries` are not reserved; keyword spellings are
-  allowed in field-name and named-argument positions);
+- an active or future-reserved keyword used as a rule ID, path capture name, or user-defined
+  metavariable name (predefined `$program`, `$document`, and `$filename` are exempt; contextual-only
+  identifiers such as `file` and `entries` are not reserved; keyword spellings are allowed in
+  field-name and named-argument positions);
 - captures inside a `layout` `require` path pattern;
 - invalid path patterns (empty, absolute, leading or trailing `/`, `.`/`..` segments, duplicate `/`,
   invalid capture names not matching `[a-z_][a-z0-9_]*` or matching a reserved keyword, invalid

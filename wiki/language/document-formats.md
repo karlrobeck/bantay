@@ -82,7 +82,7 @@ these nodes but use different parsers: **HTML is not XML**.
 | Optional / implied tags | Start and end tags required; well-formedness error otherwise | Some start tags (`html`, `head`, `body`, `tbody`, ...) and some end tags (`p`, `li`, `td`, ...) may be omitted | `element(implied = true)` only when a start tag is omitted and the parser inserts the element; omitted end tags close explicit elements (`implied = false`) | XPath sees the parsed tree; omitted end tags do not create implied elements |
 | Case sensitivity | Case-sensitive names | HTML-namespace tag and attribute names lowercased; HTML5 canonical case adjustments apply in SVG/MathML foreign content | `name`, `local_name` | HTML `name` is parser-normalized; XML `name` is source spelling |
 | Attribute | `name="value"` (quoted) | `name="value"`, `name='value'`, valueless `disabled`; namespaced foreign attributes in SVG/MathML | `attribute(name, local_name, namespace, value)` | `value` is a `text` node or `null` for valueless HTML attributes |
-| Namespace / prefix | `xmlns`, `xmlns:p`, `<p:name>` | No namespace declarations, even in SVG/MathML foreign content; implicit HTML/SVG/MathML namespaces from HTML5 tree construction; HTML5 fixed foreign-attribute namespace adjustments (`xlink:*`, `xml:*`, `xmlns`, `xmlns:xlink`); other `xmlns*` attributes do not bind namespaces | `element.namespace`, `attribute.namespace`, `local_name` | XML: raw qualified names stay in `name`, and prefixes resolve against in-scope declarations on the document root (bantay extension). HTML: parser-assigned namespaces; HTML-namespace names are lowercased and foreign-content names get HTML5 case adjustments |
+| Namespace / prefix | `xmlns`, `xmlns:p`, `<p:name>` | No namespace declarations, even in SVG/MathML foreign content; implicit HTML/SVG/MathML namespaces from HTML5 tree construction; HTML5 fixed foreign-attribute adjustments for `xlink:actuate`, `xlink:arcrole`, `xlink:href`, `xlink:role`, `xlink:show`, `xlink:title`, `xlink:type`, `xml:lang`, `xml:space`, `xmlns`, and `xmlns:xlink`; other `xlink:*`/`xml:*`/`xmlns*` attributes remain ordinary attributes and do not bind namespaces | `element.namespace`, `attribute.namespace`, `local_name` | XML: raw qualified names stay in `name`, and prefixes resolve against in-scope declarations on the document root (bantay extension). HTML: parser-assigned namespaces; HTML-namespace names are lowercased and foreign-content names get HTML5 case adjustments |
 | Text | Character data, entity references | Text, character references | `text(kind = "text", text, raw)` | `text` decoded; `raw` keeps entity source spelling |
 | CDATA | `<![CDATA[...]]>` | Recognized only in SVG/MathML foreign content; in HTML content parsed as a bogus comment and reported as a parse error | `text(kind = "cdata")` | XML and foreign content; not HTML namespace content |
 | Raw-text elements | — | `script`, `style` content is not markup | `text(kind = "raw_text")` | HTML only |
@@ -149,8 +149,9 @@ The difference matters for YAML and TOML.
 - **TOML normalization.** Tables, inline tables, and dotted keys become nested `mapping` nodes;
   arrays of tables become `sequence` nodes of `mapping` in the data view. Raw UAST keeps the written
   table/key structure and `native_kind`. Intermediate mappings synthesized from dotted keys (for
-  example `a` from `a.b = 1`) and the `sequence` wrapper synthesized for repeated `[[items]]` tables
-  have no direct raw counterpart: each has a span covering the contributing raw entries/headers,
+  example `a` from `a.b = 1`) and the `sequence` wrapper synthesized for arrays of tables
+  (`[[items]]`) have no direct raw counterpart: each has a span covering the contributing raw
+  entries/headers,
   binds as a synthesized data-view UAST node, and is matched by node patterns against its synthesized
   fields. Each array-of-tables item mapping is backed by its raw table mapping. Selecting a
   raw-backed parent mapping observes the written keys.
@@ -167,7 +168,8 @@ The difference matters for YAML and TOML.
     resolution errors;
   - cycles are detected, reported once, and the unresolved mapping is left as written;
   - raw node patterns (and `$document`) still see the original `$ref` mapping; a resolved selector
-    binds the raw target node.
+    binds the target's raw backing node, or a synthesized TOML normalization node when the target is
+    synthesized.
 - **Schema validation.** `schema(...)` validates the selected data-view value; `[[schemas]]` validates
   each document of a matching file. See
   [Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles).

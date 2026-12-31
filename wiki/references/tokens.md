@@ -41,7 +41,8 @@ identifiers in `profile` metadata.
 | `SPREAD_METAVAR` | `$...` | Spread capture; zero or more nodes where a list is accepted |
 
 - `$program`, `$document`, and `$filename` are predefined metavariables: the code root `program`
-  node, the document root `document` node, and the current repository-relative path.
+  node, the document root `document` node, and the current repository-relative path. They are not
+  user-defined identifiers and are exempt from the keyword restriction on metavariable names.
 - Metavariables whose name starts with `bantay_` (`$bantay_*`) are reserved for the implementation.
 - `$name` and `${name}` are equivalent naming forms; the braced form disambiguates a name adjacent
   to identifier characters. `${_}` is not a valid metavariable (use `$_`); it is a lexical error.
@@ -72,7 +73,7 @@ Any other escape sequence is a lexical error, as is an unescaped newline inside 
 
 | Token | Lexeme | Notes |
 | --- | --- | --- |
-| `SNIPPET` | `` `...` `` | Target-language code; may span multiple lines; allowed only in code-family rules when the rule's effective language set is non-empty and has exactly one code language |
+| `SNIPPET` | `` `...` `` | Target-language code; may span multiple lines; when the rule's effective language set is non-empty, valid only in code-family rules with exactly one code language; empty-set rules are skipped |
 | `LANGUAGE_SNIPPET` | `rust"..."`, `typescript"..."`, or `javascript"..."` (no whitespace between the language ID and `"`) | Target-language code tagged with its language; single-line; valid in multi-language rules and anywhere a snippet is accepted |
 
 Inside a backtick snippet:

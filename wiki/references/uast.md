@@ -483,7 +483,7 @@ traverse a **data view** built from the raw tree:
 - TOML tables, inline tables, and dotted keys flatten into nested `mapping` nodes; arrays of tables
   become `sequence` nodes of `mapping`; inline tables are `mapping` nodes. Normalization can
   synthesize nodes with no direct raw counterpart: intermediate mappings from dotted keys (for
-  example `a` from `a.b = 1`) and the `sequence` wrapper for repeated `[[items]]` tables. A
+  example `a` from `a.b = 1`) and the `sequence` wrapper for arrays of tables (`[[items]]`). A
   synthesized node carries a span covering the contributing raw entries/headers, binds as a
   synthesized data-view UAST node when selected, and is matched by node patterns against its
   synthesized fields; each array-of-tables item mapping is backed by its raw table mapping.

@@ -323,8 +323,8 @@ Rules that depend on them should use `unknown` nodes or avoid relying on their s
   `function_definition(name = identifier(name = r"^_.*"))` works for Rust, TypeScript, and JavaScript.
 - Use language-tagged snippets (`rust"..."`, `typescript"..."`, `javascript"..."`) to express
   language idioms; a language-tagged snippet matches only files of its language. Bare backtick
-  snippets are valid only when the rule's effective language set is non-empty and has exactly one
-  code language, and snippets are not used in data/markup rules.
+  snippets require exactly one effective code language (rules with an empty effective set are
+  skipped), and snippets are not used in data/markup rules.
 - Rules that match extension kinds (`rust_impl_block`, `jsx_element`) should list the matching
   language in `languages` metadata.
 - Validate cross-language assumptions against the matrices above; bodies and type syntax often differ

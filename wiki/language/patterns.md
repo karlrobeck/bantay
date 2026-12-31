@@ -15,9 +15,9 @@ parses and compares structurally. Formatting and trivia do not matter, and equiv
 supported language matches. Snippets are valid only in code-family rules; data and markup rules use
 selectors and node patterns instead.
 
-- **Backtick snippets** use `` `...` `` and may span lines. They are parsed in the rule's language
-  and are allowed only when the rule's effective language set is non-empty and has exactly one code
-  language.
+- **Backtick snippets** use `` `...` `` and may span lines. Rules with an empty effective language
+  set are skipped. Otherwise they are parsed in the rule's language and allowed only when the
+  effective language set contains exactly one code language.
   Inside a snippet, `\``, `\$`, and `\\` escape a backtick, a dollar sign, and a backslash; all other
   backslashes are passed through verbatim.
 - **Language-tagged snippets** use a code language identifier immediately followed by a

@@ -126,8 +126,9 @@ rule short_function_names {
 }
 ```
 
-For fixes in a multi-language rule, write one language arm per target language and tag the snippet
-and any backtick replacement (see
+For fixes in a multi-language rule, write one language arm per target language and use
+language-tagged snippets for the pattern and any snippet replacement; a metavariable bound to a
+snippet/text or `.` (delete) needs no language tag (see
 [Rules](https://github.com/karlrobeck/bantay/wiki/Language-Rules#multi-language-code-rules)).
 
 ## 6. Add repository conventions
@@ -247,7 +248,8 @@ and [Data and markup](https://github.com/karlrobeck/bantay/wiki/Examples-Data-Ma
 - Exactly one rule body (`pattern`, `files`, or `layout`).
 - A pattern rule's non-empty effective languages target one family (code, data, or markup);
   `languages` is set when the target is narrower than the configured languages, and bare backtick
-  snippets are used only when the effective language set is non-empty and has one code language.
+  snippets require exactly one effective code language (rules with an empty effective set are
+  skipped).
 - At least one `register_diagnostic` call exists in pattern and file rules, with `span` for
   code/data/markup rules and `path` for file rules.
 - Fixes appear only in code-family rules, use `fix_kind` when the default `unsafe` is not intended,

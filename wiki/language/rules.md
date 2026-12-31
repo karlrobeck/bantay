@@ -288,14 +288,16 @@ wrong metadata/value types, missing or multiple rule bodies, `languages`/`profil
 file/layout rules, profile/language incompatibilities, pattern and `files` rules without a
 diagnostic (and layout rules without `require`), `register_diagnostic`/`schema(...)` in the wrong
 positions, rewrite replacements outside snippet/metavariable-bound-to-snippet-or-text/`.`,
-`sequential` outside the top level, wrong diagnostic arguments or types, fixes in non-code rules,
-captures in `layout` requirements, invalid path patterns/selectors, invalid schema files or
-references, invalid regex capture counts, reserved `$bantay_*` names, reserved keyword use as a rule
-ID/capture/metavariable, and unknown UAST node kinds or fields. When the effective language set is
-non-empty, validation also rejects mixed families, `profile`/`resolve_refs` on code/markup rules,
-selectors/schema predicates in the wrong family, bare snippets unless the rule is code-family with
-exactly one effective code language, language-tagged snippets outside the effective set, and bare
-backtick snippet replacements in multi-language rules. Disabled (`level = "off"`) rules are still
-validated; rules with an empty effective language set are skipped after structural and metadata
-validation. The complete list is in
+`sequential` outside the top level, wrong diagnostic arguments or types, `fix_kind`/`=>` in
+file/layout rules, captures in `layout` requirements, invalid path patterns/selectors, invalid
+schema files or references, invalid regex capture counts, reserved `$bantay_*` names, reserved
+keyword use as a rule ID, capture, or user-defined metavariable (predefined `$program` is exempt),
+and unknown UAST node kinds or fields. When the effective language set is non-empty, validation
+also rejects mixed families, `profile`/`resolve_refs` on code/markup rules, selectors/schema
+predicates in the wrong family, family-invalid diagnostic targets (`path` in pattern rules), fixes
+in data/markup rules, `$program`/`$document` outside their families, bare snippets unless the rule
+is code-family with exactly one effective code language, language-tagged snippets outside the
+effective set, and bare backtick snippet replacements in multi-language rules. Disabled
+(`level = "off"`) rules are still validated; rules with an empty effective language set are skipped
+after structural and metadata validation. The complete list is in
 [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax#validation-errors).

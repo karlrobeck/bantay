@@ -82,8 +82,8 @@ the regex and is allowed.
 
 ## Require lowercase path keys
 
-The `~` key extension returns property-name nodes instead of values, so `jp"$.paths.*~"` selects
-the path keys themselves:
+The JSONPath Plus `~` property-name selector returns key nodes instead of values, so
+`jp"$.paths.*~"` selects the path keys themselves:
 
 ```bantay
 // rules/openapi_lowercase_paths.bantay
