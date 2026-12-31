@@ -1,0 +1,143 @@
+# Dependency examples
+
+Dependency rules check direct resolved import/export boundaries between repository files. They use
+`dependencies { forbid ... allow ... }` rule bodies and are diagnostics-only in v0.1.0. See
+[Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies),
+[Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax#dependency-rules-dependencies), and
+[Rulebase and configuration](https://github.com/karlrobeck/bantay/wiki/Reference-Rulebase#import-aliases).
+
+## Configuration and aliases
+
+Dependency rules target code languages; aliases are configured explicitly for TypeScript and
+JavaScript:
+
+```toml
+# bantay.toml
+version = "0.1"
+rulebase = ["rules"]
+languages = ["rust", "typescript", "javascript"]
+
+[[imports.aliases]]
+prefix = "@/"
+target = "src"
+
+[[imports.aliases]]
+prefix = "~shared/"
+target = "src/shared"
+```
+
+`target` uses the repository-relative path model without a trailing slash. Alias matching is
+case-sensitive literal prefix matching with longest prefix winning; a single pass replaces the
+matched prefix with its target.
+
+## Shared code must not import feature code
+
+```bantay
+// rules/shared_no_feature_imports.bantay
+rule shared_no_feature_imports {
+  level = "warn",
+  description = "Shared code must not depend on feature code.",
+  languages = [typescript, javascript],
+  dependencies {
+    forbid from p"src/shared/**" to p"src/features/**"
+      message = "Shared code must not import feature code.",
+    allow from p"src/shared/**" to p"src/features/shared-contract/**",
+  }
+}
+```
+
+`allow` is order-independent: a matching `allow` suppresses the edge even when declared after the
+`forbid` clause.
+
+- `src/shared/http/client.ts` importing `../../features/billing/api` resolves to
+  `src/features/billing/api.ts` and reports a warning at the import statement span.
+- `src/shared/http/client.ts` importing `@/features/billing/api` resolves to the same target
+  through the `@/` alias and reports the same warning.
+- `src/shared/http/client.ts` importing `@/features/shared-contract/types` resolves to
+  `src/features/shared-contract/types.ts` and is suppressed by the `allow` clause.
+- `src/shared/http/client.ts` importing `@/shared/http/request` resolves to
+  `src/shared/http/request.ts` and is allowed because it is not under `src/features/**`.
+- External packages such as `react` or `node:fs` are `external` and are not matched by repository
+  `to` clauses.
+
+Unmatched repository-like prefixes such as `@/features/billing/api` when no `@/` alias is configured
+produce an engine-scoped resolution diagnostic instead of being silently treated as external.
+
+## Rust module boundaries
+
+Rust uses file-convention module resolution and has no alias mappings in v0.1.0. A module such as
+`src/features` can live at `src/features.rs` or `src/features/mod.rs`, so rules that should cover
+both layouts include clauses for both final repository paths:
+
+```bantay
+// rules/shared_no_feature_imports_rust.bantay
+rule shared_no_feature_imports_rust {
+  level = "warn",
+  description = "Shared Rust modules must not depend on feature modules.",
+  languages = [rust],
+  dependencies {
+    forbid from p"src/shared/**" to p"src/features/**"
+      message = "Shared code must not import feature code.",
+    forbid from p"src/shared/**" to p"src/features.rs"
+      message = "Shared code must not import feature code.",
+    forbid from p"src/shared.rs" to p"src/features/**"
+      message = "Shared code must not import feature code.",
+    forbid from p"src/shared.rs" to p"src/features.rs"
+      message = "Shared code must not import feature code.",
+  }
+}
+```
+
+In `src/shared/http/client.rs`, `use crate::features::billing::api;` resolves through
+`src/features/billing/api.rs` (or `src/features/billing/api/mod.rs` when both exist, which is
+reported as an ambiguous-module resolution diagnostic). `self::`, `super::`, inline modules, grouped
+`use` trees, `self`, globs, and `as` aliases are resolved by the documented file-convention
+algorithm; `#[path]`, re-export facades, bare edition paths, workspace/custom Cargo targets, and
+macro-generated imports are documented gaps.
+
+## Dependency rule test
+
+```bantay
+// rules/shared_no_feature_imports.test.bantay
+test shared_no_feature_imports {
+  invalid "shared imports feature" {
+    file p"src/shared/http/client.ts" = """import { api } from "../../features/billing/api";""",
+    file p"src/features/billing/api.ts" = """export const api = {};""",
+    diagnostic(
+      message = "Shared code must not import feature code.",
+      severity = "warn",
+      path = p"src/shared/http/client.ts",
+      start_line = 1,
+      start_column = 1
+    ),
+  },
+
+  valid "shared imports shared" {
+    file p"src/shared/http/client.ts" = """import { request } from "./request";""",
+    file p"src/shared/http/request.ts" = """export const request = {};""",
+  },
+}
+```
+
+Dependency test cases use multi-file target fixtures in a hermetic virtual repository. Multi-file
+`diagnostic(...)` assertions require `path`; `output` and `fix_kind` are invalid for dependency
+cases. Repository `[[imports.aliases]]` entries are loaded in test mode, and resolution runs against
+the virtual repository only. See [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing)
+and [Testing examples](https://github.com/karlrobeck/bantay/wiki/Examples-Testing).
+
+## Direct-only limits
+
+Dependency rules check direct edges only. A chain `src/shared -> src/util -> src/features` passes the
+rule above unless a clause also forbids `src/shared -> src/util` or `src/util -> src/features`.
+Dynamic `import()`, CommonJS `require()`, `module.exports`, TypeScript import-equals, and Rust
+`extern crate`/macro-generated imports are not edges in v0.1.0. External packages and crates cannot
+be banned with repository path clauses.
+
+## Related pages
+
+- [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies)
+- [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax#dependency-rules-dependencies)
+- [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing)
+- [Testing examples](https://github.com/karlrobeck/bantay/wiki/Examples-Testing)
+- [Repository convention examples](https://github.com/karlrobeck/bantay/wiki/Examples-Repository-Conventions)
+- [External references](https://github.com/karlrobeck/bantay/wiki/External-References)

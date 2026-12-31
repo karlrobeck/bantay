@@ -18,6 +18,10 @@ The v0.1.0 language specification lives in the [bantay wiki](https://github.com/
 - [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) and
   [supported languages](https://github.com/karlrobeck/bantay/wiki/Reference-Languages) (Rust and
   TypeScript/JavaScript syntax-to-UAST matrices)
+- [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing) and
+  [testing examples](https://github.com/karlrobeck/bantay/wiki/Examples-Testing)
+- [Dependency rules](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies) and
+  [dependency examples](https://github.com/karlrobeck/bantay/wiki/Examples-Dependencies)
 - [File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions)
 - [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats) (JSON,
   YAML, TOML, XML, HTML) and

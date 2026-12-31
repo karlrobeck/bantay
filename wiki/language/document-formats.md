@@ -273,6 +273,27 @@ tags, is what XPath sees, so `//img[not(@alt)]` matches images anywhere in the p
 parse errors report diagnostics but rules still evaluate the recovered tree. XPath attribute results
 are `attribute` UAST nodes with spans; text and comment results are `text` and `comment` nodes.
 
+## Testing document rules
+
+Data and markup rules are tested in `*.test.bantay` files with hermetic virtual fixtures:
+
+- Target fixture files use `source` + `path` or multi-file `file` entries; fixture language is
+  inferred from the path extension (or explicit `language` for an inline `source` case). The
+  fixture path participates in path conditions and profile detection (`*.schema.json`, Compose
+  filenames, and so on).
+- Fixture parsing follows normal document behavior: JSON/YAML/TOML/XML syntax errors produce parse
+  diagnostics and skip pattern rules; HTML5 parse errors produce diagnostics and the recovered tree
+  is still evaluated. All engine parse/resolution diagnostics are part of the ordered observed
+  diagnostic list that test assertions match.
+- `schema(file = p"...")` and `$ref` targets resolve only inside the case virtual repository; schema
+  files must be declared (typically as `support file` entries) and are not evaluated as target
+  documents. `resolve_refs` resolution errors/cycles are included in observed diagnostics.
+- `[[schemas]]` whole-file mappings are not executed by `bantay test`; test `schema(...)` rules
+  directly. Fixed-output parse checks count HTML5 parse errors as not clean.
+
+See [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing) and
+[Testing examples](https://github.com/karlrobeck/bantay/wiki/Examples-Testing).
+
 ## Limitations in v0.1.0
 
 - Document rules report diagnostics only; there are no `=>` rewrites or fixes.
@@ -296,7 +317,9 @@ are `attribute` UAST nodes with spans; text and comment results are `text` and `
 
 See [Patterns](https://github.com/karlrobeck/bantay/wiki/Language-Patterns) for selector usage with
 node patterns and conditions, [Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles)
-for profile detection and schema wiring, and the examples:
+for profile detection and schema wiring, [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing)
+for document fixtures and assertions, and the examples:
 [OpenAPI](https://github.com/karlrobeck/bantay/wiki/Examples-OpenAPI),
 [Kubernetes and Compose](https://github.com/karlrobeck/bantay/wiki/Examples-Kubernetes-Compose),
-[Data and markup](https://github.com/karlrobeck/bantay/wiki/Examples-Data-Markup).
+[Data and markup](https://github.com/karlrobeck/bantay/wiki/Examples-Data-Markup),
+[Testing](https://github.com/karlrobeck/bantay/wiki/Examples-Testing).

@@ -22,8 +22,11 @@ Typical conventions:
 - `.git/` is always skipped. When the root is inside a Git worktree, Git-ignored paths are skipped.
   Hidden files and directories are included unless excluded.
 - Configuration `include` and `exclude` globs filter repository entries for every rule kind
-  (`pattern`, `files`, and `layout`) and for `[[schemas]]` mappings (see
+  (`pattern`, `files`, `layout`, and `dependencies` importers) and for `[[schemas]]` mappings (see
   [Rulebase and configuration](https://github.com/karlrobeck/bantay/wiki/Reference-Rulebase)).
+  Dependency resolution targets use the full repository file index, including excluded and
+  Git-ignored files; see
+  [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies).
 - Entries are processed in ascending lexicographic path order.
 - `files` selects **files only**. `layout` `require` statements match **files or directories**.
 
@@ -64,7 +67,8 @@ Rules for path patterns:
   lexical error.
 - `**` matches zero or more segments: `src/**` matches `src` itself and everything beneath it, and
   `src/**/*.log` matches both `src/app.log` and `src/a/b/app.log`.
-- `layout` `require` patterns accept globs and alternations but **not** captures.
+- `layout` `require` patterns and `dependencies` `from`/`to` patterns accept globs and alternations
+  but **not** captures.
 
 ## `files` rules
 
@@ -202,6 +206,10 @@ rule <rule_id> {
 - `require` accepts globs and alternations but not captures.
 - Layout rules have no `where` block, no `languages`/`profile`/`resolve_refs`, and no fixes. Layout
   rules never call `register_diagnostic`; unmatched `require` items report automatically.
+- In `*.test.bantay` tests, `entries` is the exact virtual repository entry set (no implied parent
+  directories); a concrete missing requirement is asserted with its path and a wildcard requirement
+  with `path = null`. See [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing)
+  and [Testing examples](https://github.com/karlrobeck/bantay/wiki/Examples-Testing).
 
 Required root documentation:
 
@@ -218,6 +226,20 @@ rule required_agents_md {
 `p"AGENTS.md"` matches only the root-level file. A nested `packages/app/AGENTS.md` does not satisfy
 the requirement; use `p"**/AGENTS.md"` if any depth is acceptable.
 
+## Testing file and layout rules
+
+`files` and `layout` rules are tested in `*.test.bantay` files:
+
+- A `files` test case supplies one concrete `path = p"..."` candidate that must match the rule's
+  selector; a non-matching candidate is a validation error. `diagnostic(...)` requires the concrete
+  diagnostic `path`.
+- A `layout` test case supplies exact `entries = [p"...", ...]`; parent directories are not implied
+  and `entries = []` is an empty repository. `diagnostic(path = p"...")` asserts a concrete-path
+  diagnostic, while `diagnostic(path = null, ...)` asserts a repository-level wildcard diagnostic.
+- Test data is hermetic and never reads repository source files. See
+  [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing) and
+  [Testing examples](https://github.com/karlrobeck/bantay/wiki/Examples-Testing).
+
 ## Limitations in v0.1.0
 
 - File and layout rules report diagnostics only; creating, renaming, or deleting files is not
@@ -228,3 +250,6 @@ the requirement; use `p"**/AGENTS.md"` if any depth is acceptable.
 - Captures cannot contain `/` or `.`; use `*` or alternation for segments with dots.
 - Path matching is case-sensitive and does not follow symlinks outside the repository.
 - A file rule cannot be scoped by language; use path patterns such as `*.{ts,tsx}` instead.
+- Dependency `from`/`to` patterns match final repository file paths and reject captures; see
+  [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies) for resolution and
+  matching limits.

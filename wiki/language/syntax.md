@@ -12,7 +12,11 @@ profiles/schema wiring live in
 
 ## Files and comments
 
-- A `.bantay` file is UTF-8 with LF line endings and contains **exactly one** `rule` declaration.
+- A `.bantay` rule file is UTF-8 with LF line endings and contains **exactly one** `rule` declaration.
+- A `*.test.bantay` test file is UTF-8 with LF line endings and contains **exactly one** contextual
+  `test <rule_id> { ... }` declaration. Test files are parsed only by `bantay test` and are not rule
+  files; see [Test files](#test-files) and
+  [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing).
 - Whitespace and newlines are insignificant; tokens are separated by whitespace or delimiters where
   required.
 - Line comments start with `//` and run to the end of the line. Block comments are `/* ... */` and
@@ -37,17 +41,25 @@ meta_entry     ::= "title" "=" STRING
 
 rule_binding   ::= "pattern" pattern
                  | "files" PATH_PATTERN "where" "{" conditions "}"
-                 | "layout" "{" layout_items "}" ;
+                 | "layout" "{" layout_items "}"
+                 | "dependencies" "{" dependency_items "}" ;
 
 layout_items   ::= layout_item ("," layout_item)* ","? ;
 layout_item    ::= "require" PATH_PATTERN ("message" "=" STRING)? ;
+
+dependency_items ::= dependency_item ("," dependency_item)* ","? ;
+dependency_item  ::= "forbid" "from" PATH_PATTERN "to" PATH_PATTERN ("message" "=" STRING)?
+                   | "allow" "from" PATH_PATTERN "to" PATH_PATTERN ;
 ```
 
 - `rule` is followed by the rule ID (`IDENT`), conventionally snake_case and equal to the file name
   without `.bantay`.
 - Each `meta_entry` must be followed by a comma. Entries may be omitted; metadata may appear in any
   order before the single rule body.
-- A rule has **exactly one** body: `pattern`, `files`, or `layout`.
+- A rule has **exactly one** body: `pattern`, `files`, `layout`, or `dependencies`.
+- `dependencies` is a code-family dependency-boundary body. It requires at least one `forbid`
+  clause, accepts optional `allow` exemptions, and rejects captures in `from`/`to`; see
+  [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies#rule-body).
 - `language_id` is one of the eight supported language IDs: `rust`, `typescript`, `javascript`,
   `json`, `yaml`, `toml`, `xml`, `html`.
 - `profile_id` is one of `openapi`, `json_schema`, `compose`, or `kubernetes`. Language and profile
@@ -60,7 +72,7 @@ layout_item    ::= "require" PATH_PATTERN ("message" "=" STRING)? ;
 | `title` | string | rule ID | all rules | Human-readable rule name |
 | `description` | string | empty | all rules | Longer explanation of what the rule enforces |
 | `level` | string | `"warn"` | all rules | Default diagnostic level: `"error"`, `"warn"`, `"info"`, `"hint"`, or `"off"` |
-| `languages` | list of language IDs | config `languages` (all eight) | `pattern` rules only | Target languages; all effective languages must belong to one family |
+| `languages` | list of language IDs | config `languages` (all eight), or all three code languages for `dependencies` | `pattern` and `dependencies` rules | Target languages; pattern effective languages must belong to one family; `dependencies` accepts only code language IDs |
 | `tags` | list of strings | `[]` | all rules | Labels for organizing rules |
 | `profile` | profile ID | none | data-family `pattern` rules only | Restricts the rule to documents detected as that profile |
 | `resolve_refs` | boolean | `false` | data-family `pattern` rules only | Resolves `$ref` mappings in the selector data view |
@@ -69,7 +81,10 @@ layout_item    ::= "require" PATH_PATTERN ("message" "=" STRING)? ;
 `languages`, `profile`, and `resolve_refs` are invalid on `files` and `layout` rules. File conventions
 and layout rules are language-agnostic and select paths with path patterns. A `pattern` rule's
 non-empty effective languages must belong to a single family; `profile` and `resolve_refs` are
-invalid on code-family and markup-family rules.
+invalid on code-family and markup-family rules. On `dependencies` rules, `profile` and `resolve_refs`
+are invalid unconditionally, `languages` may contain only `rust`, `typescript`, and `javascript`, and
+`where`/conditions, `register_diagnostic`, `=>`, and `fix_kind` are invalid. Dependency diagnostics are
+automatic; see [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies).
 
 ## Pattern grammar
 
@@ -143,8 +158,10 @@ named_args     ::= named_arg ("," named_arg)* ","? ;
   `file`, and so on) are accepted in these positions. Active and future-reserved keywords remain
   reserved for user-defined identifiers: rule IDs, path capture names, and user-defined metavariable
   names that match one are validation errors (the predefined `$program`, `$document`, and
-  `$filename` metavariables are exempt). The contextual-only words (`file`, `entries`, `raw`,
-  `language`, `test`) are not reserved keywords, but avoid using them as rule IDs.
+  `$filename` metavariables are exempt). Contextual-only words (`file`, `entries`, `raw`, `language`,
+  `test`, `forbid`, `allow`, `from`, `to`, `support`, `source`, `output`, and other test-file
+  identifiers) are not reserved keywords, but avoid using them as rule IDs. `test` remains
+  contextual-only in `*.test.bantay`; `fix` remains reserved for future fix declarations.
 - `as` binds a named metavariable only. `$_` and `$...` are patterns (anonymous and spread
   metavariables); they cannot be bound with `as`, assigned, or listed as regex captures.
 - `list_pattern` lists may contain any pattern (ordered list pattern); `list_literal` lists in value
@@ -224,6 +241,11 @@ is non-empty, all of its languages belong to exactly one family:
 - When the effective language set is non-empty, selectors, snippets, schema predicates, profiles,
   and fixes are validated against the rule family as described above. `level = "off"` rules still
   undergo validation.
+- `dependencies` rules are code-family only. Declared `languages` may contain only `rust`,
+  `typescript`, and `javascript`; `languages = []` is allowed. Without `languages`, the
+  declared-or-default set is all three code languages. Effective languages are that set intersected
+  with config `languages`; an empty effective set skips the rule. `profile` and `resolve_refs` are
+  validation errors unconditionally on `dependencies`.
 
 ### Code rules (`pattern`, code family)
 
@@ -339,6 +361,106 @@ is non-empty, all of its languages belong to exactly one family:
   repository-level diagnostics.
 - `languages`, `profile`, and `resolve_refs` metadata are invalid on layout rules.
 
+### Dependency rules (`dependencies`)
+
+- A `dependencies` rule runs over selected code files in its effective languages. It resolves static
+  import/export edges and checks each edge against `forbid` and `allow` clauses.
+- `from p"..."` matches the importing file's final repository-relative path; `to p"..."` matches the
+  resolved target file's final repository-relative path. Both use globs and alternations only;
+  captures are validation errors.
+- All `allow` clauses are evaluated first: any matching `allow` suppresses the edge regardless of
+  declaration order. Otherwise the first matching `forbid` clause in declaration order supplies the
+  message (or the rule `description`, or a synthesized default).
+- One diagnostic is emitted per violating resolved target edge per rule at the full
+  `import_statement`/`export_statement`/Rust `use` node span. Diagnostic severity is the rule's
+  effective level. `dependencies` rules are diagnostics-only: no `where`, `register_diagnostic`, `=>`,
+  or `fix_kind`.
+- Engine-scoped resolution diagnostics report unresolved repository-local imports and unmatched
+  repository-like prefixes once per statement node per run with severity `"error"`; they are not
+  suppressed by `allow` or rule `level = "off"`. Resolution, aliases, Rust lowering, and limits are
+  specified in [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies).
+
+## Test files
+
+Test files use `*.test.bantay` and are parsed only by `bantay test`. They contain one contextual
+`test <rule_id> { ... }` declaration; `test` is not an active keyword and existing identifiers named
+`test` remain valid. The expected-fix assertion field is `output`; `fix` remains reserved.
+
+```ebnf
+test_file            ::= test_decl EOF ;
+
+test_decl            ::= "test" IDENT "{" (test_case ("," test_case)*)? ","? "}" ;
+
+test_case            ::= case_kind STRING "{" plain_items? "}"
+                       | "parameterized" case_kind STRING "{" parameterized_items "}" ;
+
+case_kind            ::= "valid" | "invalid" ;
+
+plain_items          ::= plain_entry ("," plain_entry)* ","? ;
+parameterized_items  ::= parameterized_member ("," parameterized_member)* ","? ;
+parameterized_member ::= parameter_source | plain_entry ;
+parameter_source     ::= "fixture" "=" concrete_path
+                       | parameters_block ;
+
+parameters_block     ::= "parameters" "{" (parameter_row ("," parameter_row)*)? ","? "}" ;
+parameter_row        ::= "row" STRING "{" (IDENT "=" scalar_value ("," IDENT "=" scalar_value)*)? ","? "}" ;
+scalar_value         ::= STRING | TEXT | NUMBER | "-" NUMBER | BOOL ;
+
+plain_entry          ::= "language" "=" language_id
+                       | "path" "=" template_path
+                       | "source" "=" template_text
+                       | "file" template_path "=" template_text
+                       | "file" template_path "from" template_path
+                       | "support" "file" template_path "=" template_text
+                       | "support" "file" template_path "from" template_path
+                       | "entries" "=" "[" (template_path ("," template_path)*)? ","? "]"
+                       | "diagnostics" "=" template_int
+                       | "diagnostic" "(" diagnostic_args ")"
+                       | "output" "=" template_text
+                       | "output" "=" "[" (file_output ("," file_output)*)? ","? "]" ;
+
+file_output          ::= "file" template_path "=" template_text ;
+diagnostic_args      ::= diagnostic_arg ("," diagnostic_arg)* ","? ;
+diagnostic_arg       ::= "message" "=" template_string
+                       | "severity" "=" template_string
+                       | "path" "=" (template_path | "null")
+                       | "start_line" "=" template_int
+                       | "start_column" "=" template_int
+                       | "end_line" "=" template_int
+                       | "end_column" "=" template_int
+                       | "fix_kind" "=" template_string ;
+
+template_text        ::= STRING | TEXT | PARAM ;
+template_string      ::= STRING | TEXT | PARAM ;
+template_path        ::= PATH_PATTERN | PARAM ;
+template_int         ::= INT | PARAM ;
+concrete_path        ::= PATH_PATTERN ;
+```
+
+- `TEXT` is a test-file raw text token using `"""..."""` or `'''...'''` with no escape processing;
+  the first newline after the opening delimiter is trimmed, and content cannot contain the matching
+  delimiter. `STRING` remains available for single-line fixture/output text. See
+  [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens).
+- `PARAM` is the test-file token `@{name}`; exact `@{name}` placeholders may also appear inside
+  `STRING`, `TEXT`, and `PATH_PATTERN` values in parameterized template fields. Write `@@{name}` for
+  a literal `@{name}`. Expansion is single-pass after lexing/decoding and before fixture parsing,
+  path validation, or assertion matching. Placeholders are forbidden in `language`, `fixture` paths,
+  names, row keys, and row values. Parameterized templates must reference at least one placeholder.
+- Every case runs in a hermetic in-memory virtual repository containing only declared target files,
+  `support file` entries, and explicitly loaded external fixture files. `pattern` cases use `source`
+  plus `path` or one or more target `file` entries; `files` cases require one concrete selector-
+  matching `path`; `layout` cases require exact `entries` (no implied parents); `dependencies` cases
+  use multi-file target `file` entries. `support file` entries are not evaluated.
+- `valid` asserts zero observed diagnostics and no output; `invalid` requires `diagnostics = N`
+  (`N >= 1` or a placeholder resolving to an integer >= 1) or one or more ordered `diagnostic(...)`
+  entries. `diagnostic(...)` fields are restricted by rule kind; span coordinates are 1-based,
+  start-inclusive, end-exclusive. `path = null` asserts repository-level layout diagnostics.
+- `output` asserts exact fixed text (single file or per-file map); omitted `output` asserts no rewrite
+  is produced. Rewrites apply once in deterministic source order; overlaps fail the case. `output`
+  and `fix_kind` are invalid outside code-family `pattern` rules.
+- Full semantics, fixture matrices, parameter validation, CLI contract, and test validation errors
+  are in [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing).
+
 ## Validation errors
 
 Rule files are validated before evaluation. Disabled (`level = "off"`) rules are still validated.
@@ -346,13 +468,15 @@ Rules whose effective language set is empty are skipped: structural and metadata
 run, while family-specific and snippet-language checks apply only when the effective set is
 non-empty. This list, together with the lexical errors in
 [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens) and the grammar restrictions
-above, is exhaustive for v0.1.0; the validator rejects:
+above, is exhaustive for rule files in v0.1.0; the validator rejects:
 
 - a file with zero or more than one `rule` declaration, or a duplicate rule ID in a rulebase;
 - unknown metadata keys, unknown language or profile identifiers, or wrong metadata/value types;
 - more than one rule body, or none;
-- `languages`, `profile`, or `resolve_refs` on a `files` or `layout` rule, or `profile`/`resolve_refs`
-  on a code-family or markup-family rule when the effective language set is non-empty;
+- `languages`, `profile`, or `resolve_refs` on a `files` or `layout` rule; `profile` or
+  `resolve_refs` on a code-family or markup-family `pattern` rule when the effective language set is
+  non-empty; `profile`, `resolve_refs`, `where`/conditions, `register_diagnostic`, `=>`, or `fix_kind`
+  on a `dependencies` rule; non-code language IDs in `dependencies` `languages`;
 - a non-empty effective language set that mixes code, data, and markup families;
 - `profile` naming an unknown profile, or declared `languages` incompatible with the profile;
 - a `pattern` rule (code, data, or markup) with no `register_diagnostic` call, a `files` rule with
@@ -377,15 +501,17 @@ above, is exhaustive for v0.1.0; the validator rejects:
   (`$filename` or a `p"..."` literal), or an invalid severity/fix_kind value;
 - `fix_kind` or `=>` in a file/layout rule, or `=>` in a `layout` block;
 - with a non-empty effective language set: `fix_kind` or `=>` in a data/markup-family rule;
-- `$program` or `$document` in a file or layout rule;
+- `$program` or `$document` in a file, layout, or `dependencies` rule;
 - with a non-empty effective language set: `$program` in a data/markup-family rule or `$document` in
   a code-family rule;
 - `$bantay_*` metavariable names;
 - an active or future-reserved keyword used as a rule ID, path capture name, or user-defined
   metavariable name (predefined `$program`, `$document`, and `$filename` are exempt; contextual-only
-  identifiers such as `file` and `entries` are not reserved; keyword spellings are allowed in
+  identifiers such as `file`, `entries`, and `test` are not reserved; keyword spellings are allowed in
   field-name and named-argument positions);
-- captures inside a `layout` `require` path pattern;
+- captures inside a `layout` `require` path pattern or a `dependencies` `forbid`/`allow` `from`/`to`
+  path pattern; a `dependencies` body with no `forbid` clause, invalid clause syntax, missing
+  `from`/`to`, `message` on `allow`, or a non-string `message`;
 - invalid path patterns (empty, absolute, leading or trailing `/`, `.`/`..` segments, duplicate `/`,
   invalid capture names not matching `[a-z_][a-z0-9_]*` or matching a reserved keyword, invalid
   `{a,b}` alternations with empty alternatives or non-literal contents; unknown path-pattern escapes
@@ -397,3 +523,38 @@ above, is exhaustive for v0.1.0; the validator rejects:
 - unknown keywords, tokens, UAST node kinds, or fields (UAST fields are checked against
   [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST); unknown fields are rejected even
   when the field name is a contextual identifier spelling).
+
+### Test file validation errors
+
+`bantay test` validates test files, fixture files, and virtual repositories before execution. The
+complete test validation contract is in
+[Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing#validation-errors); this
+list is exhaustive together with the lexical rules in
+[Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens). The validator rejects:
+
+- lexical/template errors: unterminated `TEXT`, invalid `TEXT` delimiter or carriage return, invalid
+  `PARAM`/placeholder names, malformed `@{` in parameterized template fields, standalone `PARAM`
+  outside `parameterized` cases, reserved keywords as parameter/placeholder names, and
+  unserializable values;
+- test declaration errors: zero or multiple `test` declarations, empty declarations, duplicate case
+  names or post-expansion display names, and unknown target rule IDs;
+- fixture-field errors: missing/unknown/forbidden entries by rule kind, duplicate singleton entries
+  or file paths, mixing `source` with target `file` entries, mixing target files across families,
+  invalid/inconsistent `language` versus path extension, unknown target extensions, `files` candidate
+  paths not matching the rule selector, and missing/duplicate layout `entries`;
+- parameterization errors: `parameterized` cases with both/neither `fixture` and `parameters`,
+  non-parameterized cases with `fixture`/`parameters`, empty `parameters` blocks/rows, duplicate
+  inline row names/keys, parameterized templates with no placeholders, invalid `fixture.json`
+  version/keys/duplicate keys/row names/values/names, unknown/missing/unreferenced placeholders,
+  unreferenced defaults, placeholders in forbidden fields, invalid scalar coercion, and
+  unresolved/invalid span or count values;
+- assertion errors: `valid` with `diagnostic`/`diagnostics`/`output`; `invalid` with neither
+  assertion; both `diagnostics` and `diagnostic(...)`; `diagnostics = 0`; empty `diagnostic()` or
+  duplicate/unknown arguments; wrong target fields for the rule kind; `fix_kind` outside
+  code-family pattern rules; `output` outside code-family pattern rules or with empty/wrong-shape
+  output; multi-file pattern diagnostics missing `path`; `path = null` outside layout;
+  non-concrete/duplicate output paths; and invalid enum values;
+- path and placement errors: concrete path constraints, path escapes or symlink escapes, missing,
+  unreadable, or non-UTF-8 fixture/storage/support/schema files, rule bodies in test files, test
+  declarations or test-only entries in rule files, and `*.test.bantay` files treated as rule files
+  by normal discovery.

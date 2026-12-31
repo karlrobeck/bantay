@@ -1,15 +1,19 @@
 # Tokens
 
-This page lists every token recognized in `.bantay` rule files in v0.1.0. Tokens are defined with
-regular expressions where applicable. Keywords are lexed as identifiers and matched
-case-sensitively; see [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords) for
-the reserved word list. The grammar that consumes these tokens is in
+This page lists every token recognized in `.bantay` rule files and `*.test.bantay` test files in
+v0.1.0. Tokens are defined with regular expressions where applicable. Keywords are lexed as
+identifiers and matched case-sensitively; see
+[Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords) for the reserved word list.
+The grammar that consumes these tokens is in
 [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax).
 
-- Rule files are UTF-8; tokens carry 0-based byte offsets and 1-based line/column positions.
-- Snippet, regex, string, path-pattern, JSONPath, and XPath bodies have their own contents; DSL
-  keywords and comments are not recognized inside them (except metavariable placeholders in
-  snippets).
+- Rule and test files are UTF-8; rule files use LF line endings, and test files use LF line endings
+  (a carriage return in a test file is a lexical error). Tokens carry 0-based byte offsets and
+  1-based line/column positions.
+- `TEXT` and `PARAM` are test-file-only tokens; all other tokens are shared with rule files.
+- Snippet, regex, string, `TEXT`, path-pattern, JSONPath, and XPath bodies have their own contents;
+  DSL keywords and comments are not recognized inside them (except metavariable placeholders in
+  snippets and template placeholders in parameterized test fields).
 
 ## Trivia
 
@@ -24,7 +28,7 @@ the reserved word list. The grammar that consumes these tokens is in
 | Token | Lexeme | Notes |
 | --- | --- | --- |
 | `IDENT` | `[A-Za-z_][A-Za-z0-9_]*` | Rule IDs, metadata keys, named arguments, UAST kinds and fields, language IDs, keywords before keyword recognition; field names and named-argument keys accept keyword spellings as contextual identifiers |
-| `KEYWORD` | `IDENT` matching a reserved word | There are 28 active keywords and a reserved-for-future list; accepted as field names and named-argument keys in contextual positions; see [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords) |
+| `KEYWORD` | `IDENT` matching a reserved word | There are 29 active keywords and a reserved-for-future list; accepted as field names and named-argument keys in contextual positions; see [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords) |
 
 Identifiers are ASCII in v0.1.0. Hyphens are not valid in identifiers (the rule ID
 convention is snake_case). Language IDs (`rust`, `typescript`, `javascript` for code; `json`,
@@ -68,6 +72,21 @@ identifiers in `profile` metadata.
 | `\u{HEX}` | Unicode scalar value; 1–6 hexadecimal digits, must be a valid scalar value |
 
 Any other escape sequence is a lexical error, as is an unescaped newline inside a string.
+
+### Test-file literals
+
+| Token | Lexeme | Notes |
+| --- | --- | --- |
+| `TEXT` | `"""..."""` or `'''...'''` | Test files only. Raw text: no escape processing, `$` metavariable substitution, or placeholder expansion in the lexer. The first newline immediately after the opening delimiter is trimmed; remaining indentation and trailing newlines are preserved (no dedent). Content cannot contain the matching closing delimiter; use the alternate delimiter or an external fixture file. Carriage returns are lexical errors. |
+| `PARAM` | `@{name}` | Test files only. Standalone placeholder token; `name` matches `[A-Za-z_][A-Za-z0-9_]*` and is not an active or future-reserved keyword. Inside `STRING`, `TEXT`, and `PATH_PATTERN` token values in parameterized template fields, exact `@{name}` sequences are recognized by the template pass; write `@@{name}` for a literal `@{name}`. |
+
+- `TEXT` and the existing `STRING` token are both valid for single-line fixture or expected-output
+  text; `STRING` uses the escape rules above. `STRING` itself is unchanged.
+- `PARAM` is only a standalone token outside literals. In parameterized template fields, `@{` that
+  does not form a valid placeholder or `@@{name}` escape is a validation error; in non-parameterized
+  cases, `@` and braces are ordinary characters inside fixture literals, and standalone `PARAM` is a
+  validation error.
+- Outside test files, `@` and single-quoted `'''` remain reserved characters as described below.
 
 ### Snippets
 
@@ -183,14 +202,14 @@ not recognized. A decimal requires digits on both sides of `.`.
 ## Reserved tokens and characters
 
 The following characters are not valid in v0.1.0 outside strings, snippets, regexes, path patterns,
-and comments. They are reserved so future syntax can introduce them without breaking existing rule
-files:
+`TEXT`, and comments. They are reserved so future syntax can introduce them without breaking existing
+rule files:
 
 | Character | Reserved for |
 | --- | --- |
 | `;` | Statement terminators |
 | `:` | Map/key-value literals and annotations |
-| `@` | Annotations |
+| `@` | Annotations in rule files; `PARAM` (`@{name}`) in test files |
 | `?` | Optional/conditional syntax |
 | `\|` `&` | Symbolic boolean operators |
 | `#` | Attributes |
@@ -199,7 +218,7 @@ files:
 | `/` | Division (only comments `//` and `/*` use `/`) |
 | `%` | Modulo |
 | `<` `>` | Comparison/operators (only `<:` and `=>` are valid) |
-| `'` | Single-quoted strings |
+| `'` | Single-quoted strings in rule files; alternate `TEXT` delimiter `'''` in test files |
 | `\` | Escapes only inside string-like literals |
 
 ## Disambiguation and longest match
@@ -215,19 +234,26 @@ files:
    `html`) do not form snippets.
 5. Operators use longest match: `=>`, `<:`, and `+=` before `=`; then `!` and `-`.
 6. Identifiers are lexed greedily, then matched against the keyword table case-sensitively.
-7. The contents of `STRING`, `SNIPPET`, `LANGUAGE_SNIPPET`, `REGEX`, `PATH_PATTERN`, `JSONPATH`,
-   and `XPATH` are scanned to their closing delimiter with the escape rules above; a newline in a
-   single-line literal (all except `SNIPPET`) is a lexical error.
+7. In test files only: at `@`, `@{` followed by a valid parameter name and `}` lexes `PARAM`;
+   any other `@` is a lexical error. At `'`, `'''` opens the alternate `TEXT` delimiter; any other
+   `'` is a lexical error.
+8. In test files only, `"""` at `"` opens `TEXT` before `STRING` is considered.
+9. The contents of `STRING`, `SNIPPET`, `LANGUAGE_SNIPPET`, `REGEX`, `PATH_PATTERN`, `JSONPATH`,
+   `XPATH`, and `TEXT` are scanned to their closing delimiter with the rules above; a newline in a
+   single-line literal (all except `SNIPPET` and `TEXT`) is a lexical error. `TEXT` cannot contain
+   the matching closing delimiter and rejects carriage returns.
 
 ## Lexical errors
 
 | Error | Example |
 | --- | --- |
-| Unterminated string, snippet, language snippet, regex, path pattern, JSONPath, XPath, or block comment | `"open`, `` `open ``, `r"open`, `jp"$.a`, `xp"//a`, `/* open` |
+| Unterminated string, snippet, language snippet, regex, path pattern, JSONPath, XPath, `TEXT`, or block comment | `"open`, `` `open ``, `r"open`, `jp"$.a`, `xp"//a`, `"""open`, `/* open` |
 | Invalid escape sequence | `"\q"`, `p"\d"` |
 | Invalid metavariable | `$1`, `$`, `${}`, `${_}` |
-| Unknown or reserved character outside literals | `;`, `:`, `@`, `?`, `#`, bare `/` |
+| Unknown or reserved character outside literals | `;`, `:`, `@` (in rule files), `?`, `#`, bare `/` |
+| Invalid test-file placeholder or delimiter | `@{}`, `@{1x}`, `'x'`, stray `@` in a test file |
 | Raw newline inside a single-line literal | a string, regex, path, JSONPath, or XPath literal split across lines |
+| Carriage return in a test file | CRLF line ending or CR inside `TEXT` |
 | Invalid Unicode scalar escape | `"\u{110000}"` |
 
 Semantic validation of path patterns (empty patterns, absolute paths, `.`/`..` segments, invalid

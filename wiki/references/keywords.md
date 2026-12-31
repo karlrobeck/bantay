@@ -13,9 +13,12 @@ on) and ordinary contextual identifiers (`entries`, `raw`, `language`, `test`, `
 are accepted in those positions. The words `file`, `entries`, `raw`, `language`, and `test` were removed
 from the reserved-for-future list: they are contextual identifiers, not reserved keywords, and may
 also be used elsewhere as ordinary identifiers, though using them as user identifiers is
-discouraged.
+discouraged. Dependency clause words (`forbid`, `allow`, `from`, `to`) and test-file identifiers
+(`valid`, `invalid`, `parameterized`, `parameters`, `row`, `fixture`, `support`, `source`, `output`,
+`diagnostic`, `diagnostics`) are also contextual identifiers, not active keywords. `test` stays
+contextual-only in `*.test.bantay`; `fix` remains reserved.
 
-## Active keywords (28)
+## Active keywords (29)
 
 | Keyword | Category | Form | Meaning |
 | --- | --- | --- | --- |
@@ -23,6 +26,7 @@ discouraged.
 | `pattern` | Rule body | `pattern <pattern>` | Declares a pattern rule body (code, data, or markup family); also contextual as a UAST field name |
 | `files` | Rule body | `files p"..." where { ... }` | Declares a per-file repository convention rule |
 | `layout` | Rule body | `layout { ... }` | Declares repository-level existence requirements |
+| `dependencies` | Rule body | `dependencies { forbid ... allow ... }` | Declares resolved code import/export boundary rules |
 | `require` | Layout item | `require p"..." (message = "...")?` | Requires at least one repository entry matching the path pattern |
 | `where` | Condition block | `<pattern> where { ... }`, `files p"..." where { ... }` | Introduces conditions that must hold for a match or file rule |
 | `as` | Binding | `<pattern> as $name` | Binds the matched value to a metavariable |
@@ -58,15 +62,23 @@ elsewhere in the grammar.
 | `title` | Rule metadata | Human-readable rule title |
 | `description` | Rule metadata | Rule explanation; default message for layout requirements |
 | `level` | Rule metadata | Rule default level (`"error"`, `"warn"`, `"info"`, `"hint"`, `"off"`) |
-| `languages` | Rule metadata | Target languages of a pattern rule (all effective languages must be one family) |
+| `languages` | Rule metadata; test entries | Target languages of a `pattern` or `dependencies` rule; fixture language in test cases |
 | `tags` | Rule metadata | Labels for organizing rules |
 | `span` | `register_diagnostic` argument | UAST node targeted by a code, data, or markup pattern-rule diagnostic |
-| `path` | `register_diagnostic` argument | Repository path targeted by a file-rule diagnostic |
-| `message` | `register_diagnostic` argument; `require` item | Diagnostic text for the finding or requirement |
-| `severity` | `register_diagnostic` argument | Per-diagnostic override: `"hint"`, `"info"`, `"warn"`, `"error"` |
-| `fix_kind` | `register_diagnostic` argument | Fix safety: `"safe"` or `"unsafe"` (code-family rules only) |
-| `start_line`, `end_line` | `range` arguments | 1-based inclusive line bounds |
-| `start_column`, `end_column` | `range` arguments | 1-based inclusive column bounds |
+| `path` | `register_diagnostic` argument; test fixtures/assertions | Repository path targeted by a file/layout diagnostic; test fixture path or diagnostic path qualifier |
+| `message` | `register_diagnostic` argument; `require` item; test assertions | Diagnostic text for the finding, requirement, or expected test diagnostic |
+| `severity` | `register_diagnostic` argument; test assertions | Per-diagnostic override or expected severity: `"hint"`, `"info"`, `"warn"`, `"error"` |
+| `fix_kind` | `register_diagnostic` argument; test assertions | Fix safety: `"safe"` or `"unsafe"` (code-family pattern rules only) |
+| `start_line`, `end_line` | `range` arguments; test assertions | 1-based line bounds (`range` inclusive; test assertions start-inclusive/end-exclusive) |
+| `start_column`, `end_column` | `range` arguments; test assertions | 1-based column bounds (`range` inclusive; test assertions start-inclusive/end-exclusive) |
+| `entries` | Layout rules; test fixtures | Repository entries required by a layout rule; exact virtual repository entries in layout tests |
+| `language` | Test entries | Fixture language for an inline single-file test case |
+| `test` | Test files; UAST fields | Contextual top-level test declaration keyword in `*.test.bantay`; also an existing UAST field name |
+| `forbid`, `allow` | Dependency clauses | Forbidden edge clauses and exemptions in a `dependencies` rule body |
+| `from`, `to` | Dependency clauses; test fixtures | Importer/target path patterns in dependency clauses; external storage path in `file ... from ...` test entries |
+| `support`, `source`, `output` | Test fixtures and assertions | Support-file entry, inline fixture content, and expected fixed output assertion |
+| `valid`, `invalid`, `parameterized`, `parameters`, `row`, `fixture` | Test files | Case kinds, row-wise parameterized case declaration, inline parameter block/row, and explicit `fixture.json` parameter source |
+| `diagnostic`, `diagnostics` | Test assertions | Explicit ordered diagnostic assertion entries or count-only diagnostic assertion |
 | `register_diagnostic` | Built-in condition | Reports a diagnostic from a `where` block; invalid in pattern positions |
 | `schema` | Built-in pattern | JSON Schema predicate `schema(file = p"...", dialect = ...)` in data-family rules; invalid as a bare condition |
 | `file` | `schema` argument | Repository-relative JSON Schema file path (path pattern); contextual identifier accepted as an argument key |
@@ -133,9 +145,12 @@ lets future versions add syntax without breaking existing rule files.
   user-defined metavariable names. The predefined `$program`, `$document`, and `$filename`
   metavariables are exempt; `$program` is valid even though `program` is an active keyword. Keywords
   are accepted as UAST field names and built-in named-argument keys, where they are contextual
-  identifiers. Contextual-only identifiers (`file`, `entries`, `raw`, `language`, `test`) are not
+  identifiers. Contextual-only identifiers (`file`, `entries`, `raw`, `language`, `test`, `forbid`,
+  `allow`, `from`, `to`, `support`, `source`, `output`, and other test-file identifiers) are not
   reserved keywords and remain usable as ordinary identifiers, though using them as user identifiers
-  is discouraged.
+  is discouraged. `dependencies` is an active keyword and is reserved like other active keywords.
+- `fix` remains reserved for future fix declarations. Test files use `output` for expected fixed
+  output; test-file entries are contextual identifiers and are not added to the reserved list.
 - Rule IDs use snake_case and should match the file name without the `.bantay` extension.
 - UAST node kinds, field names, capture names, language IDs, and profile IDs are generally
   identifiers rather than keywords, with two exceptions: `program` is both an active keyword and the
