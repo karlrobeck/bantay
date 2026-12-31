@@ -294,7 +294,7 @@ validation errors. See the fixture matrix for per-rule-kind field restrictions.
 ## CLI contract
 
 General CLI conventions (streams, repository-relative paths, line and column numbering, colors and
-timestamps, and exit-code meanings) are defined in
+timestamps, exit-code meanings, and repository-root/configuration discovery) are defined in
 [CLI](https://github.com/karlrobeck/bantay/wiki/Reference-CLI). This section defines the
 `bantay test` command.
 
