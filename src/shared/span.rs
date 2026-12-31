@@ -1,4 +1,4 @@
-//! Source positions and spans shared by the tokenizer, parser, path-pattern, and CLI slices.
+//! Source positions and spans shared by the tokenizer, parser, path-pattern, UAST, and CLI slices.
 
 use std::fmt;
 
