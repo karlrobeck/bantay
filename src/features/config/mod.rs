@@ -1,4 +1,8 @@
 //! Loading and validating the `bantay.toml` configuration file.
+//!
+//! TOML parsing uses the backend selected in #19 (`toml_edit 0.25.22`, which implements TOML 1.1
+//! syntax) through its immutable document representation so validation errors carry source
+//! locations.
 
 mod discovery;
 mod error;
@@ -11,6 +15,8 @@ mod tests;
 use std::path::Path;
 
 pub use discovery::discover;
+#[cfg(test)]
+pub use discovery::discover_in;
 pub use error::ConfigError;
 pub use model::{
     AliasMapping, Config, Dialect, DiscoveredRoot, Level, LoadedConfig, RuleOverride,
@@ -32,13 +38,16 @@ pub fn load_from(start: &Path) -> Result<LoadedConfig, ConfigError> {
             config: Config::defaults(),
         });
     };
+    // Loader errors use the repository-relative POSIX path printed by CLI diagnostics
+    // (`bantay.toml:line:column: error: ...`); `LoadedConfig` keeps the absolute path.
+    let display_path = Path::new(CONFIG_FILE_NAME);
     let source = std::fs::read_to_string(&config_path).map_err(|error| {
         ConfigError::in_file(
-            &config_path,
+            display_path,
             format!("cannot read configuration file: {error}"),
         )
     })?;
-    let config = parse_config(&source, &config_path)?;
+    let config = parse_config(&source, display_path)?;
     Ok(LoadedConfig {
         root: discovered.root,
         config_path: Some(config_path),

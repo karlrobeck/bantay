@@ -6,8 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rstest::rstest;
 
 use crate::features::config::{
-    CONFIG_FILE_NAME, Config, ConfigError, Dialect, DiscoveredRoot, Level, LoadedConfig,
-    RuleOverride, SchemaMapping, SourcePosition, discover, load_from, parse_config,
+    AliasMapping, CONFIG_FILE_NAME, Config, ConfigError, Dialect, DiscoveredRoot, Level,
+    LoadedConfig, RuleOverride, SchemaMapping, SourcePosition, discover, discover_in, load_from,
+    parse_config,
 };
 use crate::shared::language::LanguageId;
 
@@ -35,6 +36,12 @@ fn assert_error(source: &str, line: usize, column: usize, needle: &str) -> Confi
     assert_eq!(error.line(), Some(line), "line for {error}");
     assert_eq!(error.column(), Some(column), "column for {error}");
     assert_eq!(error.path(), Some(Path::new(CONFIG_PATH)));
+    let display = error.to_string();
+    let prefix = format!("{CONFIG_PATH}:{line}:{column}: error: ");
+    assert!(
+        display.starts_with(&prefix),
+        "expected display starting with {prefix:?}, got {display:?}"
+    );
     error
 }
 
@@ -53,7 +60,14 @@ impl TempDir {
                 std::process::id()
             ));
             match fs::create_dir(&path) {
-                Ok(()) => return Self { path },
+                Ok(()) => {
+                    assert!(
+                        !has_git_ancestor(&path),
+                        "temp directory {} is inside a Git worktree; outside-Git tests need a non-repository temp location",
+                        path.display()
+                    );
+                    return Self { path };
+                }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
                 Err(error) => panic!("failed to create temp dir: {error}"),
             }
@@ -89,6 +103,40 @@ impl Drop for TempDir {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.path);
     }
+}
+
+fn has_git_ancestor(path: &Path) -> bool {
+    let mut current = Some(path);
+    while let Some(directory) = current {
+        if directory.join(".git").exists() {
+            return true;
+        }
+        current = directory.parent();
+    }
+    false
+}
+
+fn relative_path(from_dir: &Path, target: &Path) -> Option<PathBuf> {
+    let from: Vec<_> = from_dir.components().collect();
+    let to: Vec<_> = target.components().collect();
+    let mut common = 0;
+    while common < from.len() && common < to.len() && from[common] == to[common] {
+        common += 1;
+    }
+    if common == 0 {
+        return None;
+    }
+    let mut relative = PathBuf::new();
+    for _ in common..from.len() {
+        relative.push("..");
+    }
+    for component in &to[common..] {
+        relative.push(component.as_os_str());
+    }
+    if relative.as_os_str().is_empty() {
+        relative.push(".");
+    }
+    Some(relative)
 }
 
 #[test]
@@ -206,10 +254,20 @@ target = "src/shared"
         ["target/**", "node_modules/**", "dist/**", ".git/**"]
     );
     assert_eq!(config.schemas().len(), 2);
+    assert_eq!(config.schemas()[0].include(), ["Cargo.toml"]);
+    assert_eq!(config.schemas()[0].file(), "schemas/cargo.schema.json");
     assert_eq!(config.schemas()[0].dialect(), Some(Dialect::Draft07));
     assert_eq!(config.schemas()[0].level(), Level::Error);
+    assert_eq!(config.schemas()[1].include(), ["pyproject.toml"]);
+    assert_eq!(config.schemas()[1].file(), "schemas/pyproject.schema.json");
     assert_eq!(config.schemas()[1].dialect(), None);
     assert_eq!(config.schemas()[1].level(), Level::Error);
+    assert_eq!(
+        config
+            .rule_override("no_console_log")
+            .map(RuleOverride::level),
+        Some(Level::Warn)
+    );
     assert_eq!(config.aliases().len(), 2);
     assert_eq!(config.aliases()[0].prefix(), "@/");
     assert_eq!(config.aliases()[0].target(), "src");
@@ -271,17 +329,13 @@ fn rejects_bad_version(
 
 #[test]
 fn rejects_toml_syntax_errors_with_location() {
-    let error = parse_err("version = \"0.1\"\n[broken\n");
-    assert_eq!(error.path(), Some(Path::new(CONFIG_PATH)));
-    assert!(error.line().is_some(), "syntax error should be located");
-    assert!(error.column().is_some(), "syntax error should be located");
+    let error = assert_error("version = \"0.1\"\n[broken\n", 2, 8, "");
     assert_ne!(error.message(), "");
 }
 
 #[test]
-fn rejects_duplicate_toml_keys() {
-    let error = parse_err("version = \"0.1\"\nversion = \"0.1\"\n");
-    assert!(error.line().is_some());
+fn rejects_duplicate_toml_keys_with_location() {
+    let error = assert_error("version = \"0.1\"\nversion = \"0.1\"\n", 2, 1, "");
     assert_ne!(error.message(), "");
 }
 
@@ -296,57 +350,136 @@ fn rejects_unknown_top_level_key_with_location() {
 }
 
 #[test]
+fn rejects_unknown_top_level_tables_and_dotted_keys() {
+    assert_error(
+        "version = \"0.1\"\n[rules.a]\nlevel = \"warn\"\n[languags]\nx = 1\n",
+        4,
+        2,
+        "unknown key `languags`",
+    );
+    assert_error(
+        "version = \"0.1\"\n[[languags]]\nx = 1\n",
+        2,
+        3,
+        "unknown key `languags`",
+    );
+    assert_error("foo.bar = 1\n", 1, 1, "unknown key `foo`");
+}
+
+#[test]
+fn reports_the_first_error_in_source_order() {
+    assert_error(
+        "version = \"0.2\"\nlanguags = []\n",
+        1,
+        11,
+        "unsupported configuration version",
+    );
+    assert_error(
+        "languags = []\nversion = \"0.2\"\n",
+        1,
+        1,
+        "unknown key `languags`",
+    );
+    assert_error(
+        "include = [\"src/{x}\"]\nrulebase = [\"/abs\"]\n",
+        1,
+        12,
+        "invalid glob",
+    );
+    assert_error(
+        "rulebase = [\"/abs\"]\ninclude = [\"src/{x}\"]\n",
+        1,
+        13,
+        "invalid rulebase path",
+    );
+    assert_error(
+        "[rules.a]\nlevel = \"bad\"\n[rules.b]\nlevel = 9\n",
+        2,
+        9,
+        "invalid level `bad`",
+    );
+    assert_error(
+        "[[schemas]]\ninclude = [\"src/{x}\"]\nfile = \"s.json\"\n[[schemas]]\ninclude = [\"ok\"]\nfile = \"\"\n",
+        2,
+        12,
+        "invalid glob",
+    );
+    assert_error(
+        "[[imports.aliases]]\nprefix = \"\"\ntarget = \"src\"\n[[imports.aliases]]\nprefix = \"@\"\ntarget = \"..\"\n",
+        2,
+        10,
+        "invalid import alias prefix",
+    );
+}
+
+#[test]
 fn parses_rulebase_paths() {
     let config = parse_ok("rulebase = [\".\", \"rules\", \"nested/rules\"]\n");
     assert_eq!(config.rulebase(), [".", "rules", "nested/rules"]);
 }
 
 #[rstest]
-#[case::empty("\"\"")]
-#[case::absolute("\"/abs\"")]
-#[case::leading_dot_slash("\"./rules\"")]
-#[case::trailing_slash("\"rules/\"")]
-#[case::empty_segment("\"a//b\"")]
-#[case::dot_segment("\"a/./b\"")]
-#[case::dot_dot_segment("\"a/../b\"")]
-fn rejects_invalid_rulebase_paths(#[case] value: &str) {
+#[case::empty("\"\"", "path cannot be empty")]
+#[case::absolute("\"/abs\"", "path cannot start with `/`")]
+#[case::leading_dot_slash("\"./rules\"", "path cannot contain a `.` segment")]
+#[case::trailing_slash("\"rules/\"", "path cannot end with `/`")]
+#[case::empty_segment("\"a//b\"", "path cannot contain an empty segment")]
+#[case::dot_segment("\"a/./b\"", "path cannot contain a `.` segment")]
+#[case::dot_dot_segment("\"a/../b\"", "path cannot contain a `..` segment")]
+#[case::drive_absolute("\"C:/abs\"", "path cannot contain `:`")]
+#[case::drive_relative("\"C:abs\"", "path cannot contain `:`")]
+#[case::url("\"https://example.test/x\"", "path cannot contain `:`")]
+fn rejects_invalid_rulebase_paths(#[case] value: &str, #[case] reason: &str) {
     let source = format!("rulebase = [{value}]\n");
-    let error = parse_err(&source);
+    let error = assert_error(&source, 1, 13, reason);
     assert!(
         error.message().contains("invalid rulebase path"),
         "unexpected message: {}",
         error.message()
     );
-    assert_eq!(error.line(), Some(1));
 }
 
 #[test]
 fn rejects_backslash_in_rulebase_path() {
-    let error = parse_err("rulebase = ['a\\b']\n");
-    assert!(error.message().contains("cannot contain a backslash"));
+    let error = assert_error("rulebase = ['a\\b']\n", 1, 13, "cannot contain a backslash");
+    assert!(error.message().contains("invalid rulebase path"));
 }
 
 #[test]
 fn rejects_nul_in_rulebase_path() {
-    let error = parse_err("rulebase = [\"a\\u0000b\"]\n");
-    assert!(error.message().contains("cannot contain NUL"));
+    let error = assert_error("rulebase = [\"a\\u0000b\"]\n", 1, 13, "cannot contain NUL");
+    assert!(error.message().contains("invalid rulebase path"));
 }
 
 #[rstest]
 #[case::not_array(
     "rulebase = \"rules\"\n",
+    1,
+    12,
     "expected array for `rulebase`, found string"
 )]
-#[case::non_string_entry("rulebase = [1]\n", "expected string at `rulebase[0]`, found integer")]
-fn rejects_bad_rulebase_types(#[case] source: &str, #[case] needle: &str) {
-    let error = parse_err(source);
-    assert!(error.message().contains(needle), "got {}", error.message());
+#[case::non_string_entry(
+    "rulebase = [1]\n",
+    1,
+    13,
+    "expected string at `rulebase[0]`, found integer"
+)]
+fn rejects_bad_rulebase_types(
+    #[case] source: &str,
+    #[case] line: usize,
+    #[case] column: usize,
+    #[case] needle: &str,
+) {
+    assert_error(source, line, column, needle);
 }
 
 #[test]
-fn languages_default_and_deduplicate() {
-    let config = parse_ok("languages = [\"rust\", \"rust\", \"json\"]\n");
-    assert_eq!(config.languages(), [LanguageId::Rust, LanguageId::Json]);
+fn languages_default_and_deduplicate_in_declaration_order() {
+    let config = parse_ok("languages = [\"toml\", \"rust\", \"toml\", \"json\"]\n");
+    assert_eq!(
+        config.languages(),
+        [LanguageId::Toml, LanguageId::Rust, LanguageId::Json]
+    );
     let empty = parse_ok("languages = []\n");
     assert_eq!(empty.languages().len(), 0);
 }
@@ -383,44 +516,78 @@ fn include_and_exclude_globs_validate() {
     assert_eq!(config.include().len(), 0);
 }
 
-#[rstest]
-#[case::empty("\"\"", "path pattern cannot be empty")]
-#[case::absolute("\"/a\"", "path pattern cannot start with `/`")]
-#[case::capture(
-    "\"src/{name}\"",
-    "capture `{name}` is not allowed in this path pattern"
-)]
-#[case::trailing_slash("\"a/\"", "path pattern cannot end with `/`")]
-#[case::dot_segment("\"a/./b\"", "path pattern cannot contain a `.` segment")]
-fn rejects_invalid_globs(#[case] value: &str, #[case] needle: &str) {
-    let source = format!("include = [{value}]\n");
-    let error = parse_err(&source);
-    assert!(
-        error.message().contains("invalid glob"),
-        "unexpected message: {}",
-        error.message()
-    );
-    assert!(
-        error.message().contains(needle),
-        "expected {needle:?} in {:?}",
-        error.message()
-    );
-    assert_eq!(error.line(), Some(1));
+const INVALID_GLOBS: &[(&str, &str)] = &[
+    ("\"\"", "path pattern cannot be empty"),
+    ("\"/a\"", "path pattern cannot start with `/`"),
+    (
+        "\"src/{name}\"",
+        "capture `{name}` is not allowed in this path pattern",
+    ),
+    ("\"a/\"", "path pattern cannot end with `/`"),
+    ("\"a/./b\"", "path pattern cannot contain a `.` segment"),
+    ("\"a/../b\"", "path pattern cannot contain a `..` segment"),
+    ("\"a//b\"", "path pattern cannot contain an empty segment"),
+];
+
+fn assert_invalid_glob_matrix(build: impl Fn(&str) -> (String, usize, usize)) {
+    for (value, reason) in INVALID_GLOBS {
+        let (source, line, column) = build(value);
+        let error = assert_error(&source, line, column, reason);
+        assert!(
+            error.message().contains("invalid glob"),
+            "unexpected message: {}",
+            error.message()
+        );
+    }
+}
+
+#[test]
+fn rejects_invalid_include_globs() {
+    assert_invalid_glob_matrix(|value| (format!("include = [{value}]\n"), 1, 12));
+}
+
+#[test]
+fn rejects_invalid_exclude_globs() {
+    assert_invalid_glob_matrix(|value| (format!("exclude = [{value}]\n"), 1, 12));
+}
+
+#[test]
+fn rejects_invalid_schema_include_globs() {
+    assert_invalid_glob_matrix(|value| {
+        (
+            format!("[[schemas]]\ninclude = [{value}]\nfile = \"s.json\"\n"),
+            2,
+            12,
+        )
+    });
 }
 
 #[test]
 fn glob_error_column_counts_unicode_scalar_values() {
-    let error = parse_err("include = [\"π\", \"src/{x}\"]\n");
-    assert_eq!(error.line(), Some(1));
-    assert_eq!(error.column(), Some(17));
+    let error = assert_error("include = [\"π\", \"src/{x}\"]\n", 1, 17, "invalid glob");
+    assert!(error.message().contains("capture `{x}`"));
 }
 
 #[rstest]
-#[case::not_array("include = \"src/**\"\n", "expected array for `include`, found string")]
-#[case::non_string_entry("exclude = [true]\n", "expected string at `exclude[0]`, found boolean")]
-fn rejects_bad_glob_types(#[case] source: &str, #[case] needle: &str) {
-    let error = parse_err(source);
-    assert!(error.message().contains(needle), "got {}", error.message());
+#[case::not_array(
+    "include = \"src/**\"\n",
+    1,
+    11,
+    "expected array for `include`, found string"
+)]
+#[case::non_string_entry(
+    "exclude = [true]\n",
+    1,
+    12,
+    "expected string at `exclude[0]`, found boolean"
+)]
+fn rejects_bad_glob_types(
+    #[case] source: &str,
+    #[case] line: usize,
+    #[case] column: usize,
+    #[case] needle: &str,
+) {
+    assert_error(source, line, column, needle);
 }
 
 #[test]
@@ -438,27 +605,30 @@ level = "off"
 "#;
     let config = parse_ok(source);
     let expected = [
-        ("a", Level::Error),
-        ("b", Level::Warn),
-        ("c", Level::Info),
-        ("d", Level::Hint),
-        ("e", Level::Off),
+        ("a", Level::Error, 1),
+        ("b", Level::Warn, 3),
+        ("c", Level::Info, 5),
+        ("d", Level::Hint, 7),
+        ("e", Level::Off, 9),
     ];
     assert_eq!(config.rule_overrides().len(), expected.len());
-    for (rule, level) in expected {
+    for (rule, level, line) in expected {
         let entry = config.rule_override(rule).expect("override");
         assert_eq!(entry.level(), level);
-        assert!(entry.location().is_some());
+        assert_eq!(entry.location(), Some(SourcePosition::new(line, 8)));
     }
 }
 
 #[test]
-fn accepts_unknown_rule_ids_for_later_validation() {
+fn exposes_unknown_rule_ids_for_rulebase_validation_23() {
+    // Rule ID existence is checked by the rulebase loader (#23) against discovered rules.
     let config = parse_ok("[rules.not_a_real_rule]\nlevel = \"warn\"\n");
     let entry = config
         .rule_override("not_a_real_rule")
         .expect("override kept for rulebase validation");
     assert_eq!(entry.level(), Level::Warn);
+    assert_eq!(entry.location(), Some(SourcePosition::new(1, 8)));
+    assert_eq!(config.rule_overrides().len(), 1);
 }
 
 #[test]
@@ -497,6 +667,19 @@ fn accepts_inline_rule_tables_and_empty_rules() {
     7,
     "expected table for `rules.foo`, found string"
 )]
+#[case::rules_not_table("rules = []\n", 1, 9, "expected table for `rules`, found array")]
+#[case::array_of_tables_entry(
+    "[[rules.foo]]\nlevel = \"warn\"\n",
+    1,
+    1,
+    "expected table for `rules.foo`, found array of tables"
+)]
+#[case::nested_unknown_table(
+    "[rules.foo.other]\nvalue = 1\n",
+    1,
+    12,
+    "unknown key `other` in `[rules.foo]`"
+)]
 fn rejects_bad_rule_overrides(
     #[case] source: &str,
     #[case] line: usize,
@@ -532,16 +715,25 @@ level = "hint"
     assert_eq!(first.file(), "schemas/cargo.schema.json");
     assert_eq!(first.dialect(), None);
     assert_eq!(first.level(), Level::Error);
-    assert_eq!(config.schemas()[1].dialect(), Some(Dialect::V2020_12));
-    assert_eq!(config.schemas()[1].level(), Level::Warn);
-    assert_eq!(config.schemas()[2].dialect(), Some(Dialect::Draft04));
-    assert_eq!(config.schemas()[2].level(), Level::Hint);
-    assert_eq!(config.schemas()[2].include().len(), 0);
+
+    let second = &config.schemas()[1];
+    assert_eq!(second.include(), ["openapi/**/*.yaml", "openapi/**/*.json"]);
+    assert_eq!(second.file(), "schemas/openapi-3.1.schema.json");
+    assert_eq!(second.dialect(), Some(Dialect::V2020_12));
+    assert_eq!(second.level(), Level::Warn);
+
+    let third = &config.schemas()[2];
+    assert_eq!(third.include().len(), 0);
+    assert_eq!(third.file(), "schemas/empty.schema.json");
+    assert_eq!(third.dialect(), Some(Dialect::Draft04));
+    assert_eq!(third.level(), Level::Hint);
 }
 
 #[rstest]
-#[case::info("\"info\"", Level::Info)]
 #[case::error("\"error\"", Level::Error)]
+#[case::warn("\"warn\"", Level::Warn)]
+#[case::info("\"info\"", Level::Info)]
+#[case::hint("\"hint\"", Level::Hint)]
 fn schema_accepts_all_diagnostic_levels(#[case] value: &str, #[case] level: Level) {
     let source =
         format!("[[schemas]]\ninclude = [\"*.json\"]\nfile = \"s.json\"\nlevel = {value}\n");
@@ -550,151 +742,257 @@ fn schema_accepts_all_diagnostic_levels(#[case] value: &str, #[case] level: Leve
 
 #[test]
 fn accepts_inline_schema_entries() {
-    let config = parse_ok("schemas = [{ include = [\"*.json\"], file = \"s.json\" }]\n");
+    let config = parse_ok(
+        "schemas = [{ include = [\"*.json\"], file = \"s.json\", dialect = \"draft-04\", level = \"warn\" }]\n",
+    );
     assert_eq!(config.schemas().len(), 1);
+    assert_eq!(config.schemas()[0].include(), ["*.json"]);
     assert_eq!(config.schemas()[0].file(), "s.json");
-    assert_eq!(config.schemas()[0].level(), Level::Error);
-    assert_eq!(config.schemas()[0].dialect(), None);
+    assert_eq!(config.schemas()[0].dialect(), Some(Dialect::Draft04));
+    assert_eq!(config.schemas()[0].level(), Level::Warn);
+}
+
+#[test]
+fn inline_and_array_of_tables_forms_parse_equivalently() {
+    let tables = parse_ok(
+        r#"[rules.a]
+level = "warn"
+
+[[schemas]]
+include = ["a.json", "b.json"]
+file = "a.schema.json"
+dialect = "draft-04"
+level = "hint"
+
+[[schemas]]
+include = ["c.json"]
+file = "c.schema.json"
+
+[[imports.aliases]]
+prefix = "@"
+target = "src"
+
+[[imports.aliases]]
+prefix = "@/x"
+target = "src/x"
+"#,
+    );
+    let inline = parse_ok(
+        r#"rules = { a = { level = "warn" } }
+schemas = [
+  { include = ["a.json", "b.json"], file = "a.schema.json", dialect = "draft-04", level = "hint" },
+  { include = ["c.json"], file = "c.schema.json" },
+]
+imports = { aliases = [
+  { prefix = "@", target = "src" },
+  { prefix = "@/x", target = "src/x" },
+] }
+"#,
+    );
+    assert_eq!(inline.schemas(), tables.schemas());
+    assert_eq!(inline.aliases(), tables.aliases());
+    assert_eq!(
+        inline.rule_override("a").map(RuleOverride::level),
+        tables.rule_override("a").map(RuleOverride::level)
+    );
 }
 
 #[rstest]
 #[case::missing_include(
     "[[schemas]]\nfile = \"s.json\"\n",
+    1,
+    1,
     "missing required key `include` in `[[schemas]]`"
 )]
 #[case::missing_file(
     "[[schemas]]\ninclude = [\"*.json\"]\n",
+    1,
+    1,
     "missing required key `file` in `[[schemas]]`"
 )]
 #[case::unknown_key(
     "[[schemas]]\ninclude = [\"*.json\"]\nfile = \"s.json\"\nstrict = true\n",
+    4,
+    1,
     "unknown key `strict` in `[[schemas]]`"
 )]
 #[case::bad_include_type(
     "[[schemas]]\ninclude = \"*.json\"\nfile = \"s.json\"\n",
+    2,
+    11,
     "expected array for `schemas[0].include`, found string"
 )]
 #[case::bad_file_type(
     "[[schemas]]\ninclude = [\"*.json\"]\nfile = 1\n",
+    3,
+    8,
     "expected string for `schemas[0].file`, found integer"
 )]
 #[case::bad_dialect(
     "[[schemas]]\ninclude = [\"*.json\"]\nfile = \"s.json\"\ndialect = \"draft-06\"\n",
+    4,
+    11,
     "invalid dialect `draft-06`"
+)]
+#[case::bad_dialect_type(
+    "[[schemas]]\ninclude = [\"*.json\"]\nfile = \"s.json\"\ndialect = 1\n",
+    4,
+    11,
+    "expected string for `schemas[0].dialect`, found integer"
 )]
 #[case::off_level(
     "[[schemas]]\ninclude = [\"*.json\"]\nfile = \"s.json\"\nlevel = \"off\"\n",
+    4,
+    9,
     "invalid level `off`; expected error, warn, info, or hint"
+)]
+#[case::bad_level_type(
+    "[[schemas]]\ninclude = [\"*.json\"]\nfile = \"s.json\"\nlevel = true\n",
+    4,
+    9,
+    "expected string for `schemas[0].level`, found boolean"
 )]
 #[case::not_table_array(
     "schemas = \"x\"\n",
+    1,
+    11,
     "expected array of tables for `schemas`, found string"
 )]
 #[case::table_instead_of_array(
     "[schemas]\ninclude = [\"*.json\"]\nfile = \"s.json\"\n",
+    1,
+    1,
     "expected array of tables for `schemas`, found table"
 )]
-#[case::non_table_element("schemas = [\"x\"]\n", "expected table at `schemas[0]`, found string")]
-fn rejects_bad_schemas(#[case] source: &str, #[case] needle: &str) {
-    let error = parse_err(source);
-    assert!(
-        error.message().contains(needle),
-        "expected {needle:?} in {:?}",
-        error.message()
-    );
-    assert!(error.line().is_some(), "error should be located: {error}");
+#[case::non_table_element(
+    "schemas = [\"x\"]\n",
+    1,
+    12,
+    "expected table at `schemas[0]`, found string"
+)]
+#[case::inline_non_table_element(
+    "schemas = [{ include = [\"*.json\"], file = \"s.json\" }, \"x\"]\n",
+    1,
+    55,
+    "expected table at `schemas[1]`, found string"
+)]
+fn rejects_bad_schemas(
+    #[case] source: &str,
+    #[case] line: usize,
+    #[case] column: usize,
+    #[case] needle: &str,
+) {
+    assert_error(source, line, column, needle);
 }
 
 #[rstest]
-#[case::absolute("\"/s.json\"")]
-#[case::leading_dot("\"./s.json\"")]
-#[case::trailing_slash("\"schemas/\"")]
-#[case::empty_segment("\"schemas//s.json\"")]
-#[case::dot_segment("\"schemas/./s.json\"")]
-#[case::dot_dot_segment("\"schemas/../s.json\"")]
-#[case::empty("\"\"")]
-fn rejects_invalid_schema_file_paths(#[case] value: &str) {
+#[case::empty("\"\"", "path cannot be empty")]
+#[case::absolute("\"/s.json\"", "path cannot start with `/`")]
+#[case::leading_dot("\"./s.json\"", "path cannot contain a `.` segment")]
+#[case::trailing_slash("\"schemas/\"", "path cannot end with `/`")]
+#[case::empty_segment("\"schemas//s.json\"", "path cannot contain an empty segment")]
+#[case::dot_segment("\"schemas/./s.json\"", "path cannot contain a `.` segment")]
+#[case::dot_dot_segment("\"schemas/../s.json\"", "path cannot contain a `..` segment")]
+#[case::dot("\".\"", "path cannot contain a `.` segment")]
+#[case::dot_dot("\"..\"", "path cannot contain a `..` segment")]
+#[case::backslash("'schemas\\s.json'", "path cannot contain a backslash")]
+#[case::nul("\"schemas\\u0000s.json\"", "path cannot contain NUL")]
+#[case::url("\"https://example.test/s.json\"", "path cannot contain `:`")]
+#[case::drive_absolute("\"C:/abs.json\"", "path cannot contain `:`")]
+#[case::drive_relative("\"C:abs.json\"", "path cannot contain `:`")]
+fn rejects_invalid_schema_file_paths(#[case] value: &str, #[case] reason: &str) {
     let source = format!("[[schemas]]\ninclude = [\"*.json\"]\nfile = {value}\n");
-    let error = parse_err(&source);
-    assert!(
-        error.message().contains("invalid schema file path"),
-        "unexpected message: {}",
-        error.message()
-    );
+    let error = assert_error(&source, 3, 8, reason);
+    assert!(error.message().contains("invalid schema file path"));
 }
 
-#[test]
-fn rejects_backslash_and_metacharacters_in_alias_targets() {
-    let backslash = parse_err("[[imports.aliases]]\nprefix = \"@\"\ntarget = 'src\\x'\n");
-    assert!(backslash.message().contains("cannot contain a backslash"));
-    for target in ["src/*", "src/a?b", "src/{a,b}", "src/x}"] {
-        let source = format!("[[imports.aliases]]\nprefix = \"@\"\ntarget = \"{target}\"\n");
-        let error = parse_err(&source);
-        assert!(
-            error.message().contains("path-pattern metacharacters"),
-            "target {target}: {}",
-            error.message()
-        );
-    }
+#[rstest]
+#[case::star("src/*", "path-pattern metacharacters")]
+#[case::question("src/a?b", "path-pattern metacharacters")]
+#[case::braces("src/{a,b}", "path-pattern metacharacters")]
+#[case::close_brace("src/x}", "path-pattern metacharacters")]
+fn rejects_metacharacters_in_alias_targets(#[case] target: &str, #[case] reason: &str) {
+    let source = format!("[[imports.aliases]]\nprefix = \"@\"\ntarget = \"{target}\"\n");
+    let error = assert_error(&source, 3, 10, reason);
+    assert!(error.message().contains("invalid import alias target"));
 }
 
 #[test]
 fn rejects_alias_table_instead_of_array() {
-    let error = parse_err("[imports.aliases]\nprefix = \"@\"\ntarget = \"src\"\n");
-    assert!(
-        error
-            .message()
-            .contains("expected array of tables for `imports.aliases`")
+    let error = assert_error(
+        "[imports.aliases]\nprefix = \"@\"\ntarget = \"src\"\n",
+        1,
+        1,
+        "expected array of tables for `imports.aliases`, found table",
     );
+    assert_eq!(error.line(), Some(1));
 }
 
 #[rstest]
-#[case::not_table("imports = \"x\"\n", "expected table for `imports`, found string")]
-#[case::unknown_key("[imports]\nextra = 1\n", "unknown key `extra` in `imports`")]
+#[case::not_table(
+    "imports = \"x\"\n",
+    1,
+    11,
+    "expected table for `imports`, found string"
+)]
+#[case::unknown_key("[imports]\nextra = 1\n", 2, 1, "unknown key `extra` in `imports`")]
 #[case::missing_prefix(
     "[[imports.aliases]]\ntarget = \"src\"\n",
+    1,
+    1,
     "missing required key `prefix` in `imports.aliases[0]`"
 )]
 #[case::missing_target(
     "[[imports.aliases]]\nprefix = \"@\"\n",
+    1,
+    1,
     "missing required key `target` in `imports.aliases[0]`"
 )]
 #[case::unknown_entry_key(
     "[[imports.aliases]]\nprefix = \"@\"\ntarget = \"src\"\nmode = \"x\"\n",
+    4,
+    1,
     "unknown key `mode` in `imports.aliases[0]`"
 )]
 #[case::prefix_type(
     "[[imports.aliases]]\nprefix = 1\ntarget = \"src\"\n",
+    2,
+    10,
     "expected string for `imports.aliases[0].prefix`, found integer"
 )]
 #[case::target_type(
     "[[imports.aliases]]\nprefix = \"@\"\ntarget = 1\n",
+    3,
+    10,
     "expected string for `imports.aliases[0].target`, found integer"
 )]
-fn rejects_bad_import_aliases(#[case] source: &str, #[case] needle: &str) {
-    let error = parse_err(source);
-    assert!(
-        error.message().contains(needle),
-        "expected {needle:?} in {:?}",
-        error.message()
-    );
-    assert!(error.line().is_some(), "error should be located: {error}");
+#[case::inline_non_table_element(
+    "imports = { aliases = [\"x\"] }\n",
+    1,
+    24,
+    "expected table at `imports.aliases[0]`, found string"
+)]
+fn rejects_bad_import_aliases(
+    #[case] source: &str,
+    #[case] line: usize,
+    #[case] column: usize,
+    #[case] needle: &str,
+) {
+    assert_error(source, line, column, needle);
 }
 
 #[rstest]
 #[case::empty("\"\"", "prefix cannot be empty")]
 #[case::absolute("\"/x\"", "prefix cannot start with `/`")]
+#[case::double_slash("\"//\"", "prefix cannot start with `/`")]
 #[case::dot_slash("\"./x\"", "prefix cannot start with `./` or `../`")]
 #[case::dot_dot_slash("\"../x\"", "prefix cannot start with `./` or `../`")]
 #[case::backslash("'a\\b'", "prefix cannot contain a backslash")]
+#[case::nul("\"a\\u0000b\"", "prefix cannot contain NUL")]
 fn rejects_invalid_alias_prefixes(#[case] value: &str, #[case] needle: &str) {
     let source = format!("[[imports.aliases]]\nprefix = {value}\ntarget = \"src\"\n");
-    let error = parse_err(&source);
-    assert!(
-        error.message().contains(needle),
-        "expected {needle:?} in {:?}",
-        error.message()
-    );
+    let error = assert_error(&source, 2, 10, needle);
+    assert!(error.message().contains("invalid import alias prefix"));
 }
 
 #[test]
@@ -706,6 +1004,35 @@ fn rejects_duplicate_alias_prefixes_at_the_second_entry() {
         "duplicate import alias prefix `@`",
     );
     assert_eq!(error.path(), Some(Path::new(CONFIG_PATH)));
+}
+
+#[test]
+fn accepts_literal_prefix_edge_cases_and_case_sensitive_prefixes() {
+    let config = parse_ok(
+        r#"[[imports.aliases]]
+prefix = "."
+target = "src"
+
+[[imports.aliases]]
+prefix = "..x"
+target = "src"
+
+[[imports.aliases]]
+prefix = "@"
+target = "src/[id]"
+
+[[imports.aliases]]
+prefix = "@X"
+target = "lib"
+
+[[imports.aliases]]
+prefix = "@x"
+target = "other"
+"#,
+    );
+    let prefixes: Vec<&str> = config.aliases().iter().map(AliasMapping::prefix).collect();
+    assert_eq!(prefixes, [".", "..x", "@", "@X", "@x"]);
+    assert_eq!(config.aliases()[2].target(), "src/[id]");
 }
 
 #[test]
@@ -731,23 +1058,24 @@ target = "src/shared"
 }
 
 #[rstest]
-#[case::leading_slash("\"/src\"")]
-#[case::leading_dot_slash("\"./src\"")]
-#[case::trailing_slash("\"src/\"")]
-#[case::empty_segment("\"src//x\"")]
-#[case::dot_segment("\"src/./x\"")]
-#[case::dot_dot_segment("\"src/../x\"")]
-#[case::dot("\".\"")]
-#[case::dot_dot("\"..\"")]
-#[case::empty("\"\"")]
-fn rejects_invalid_alias_targets(#[case] value: &str) {
+#[case::leading_slash("\"/src\"", "path cannot start with `/`")]
+#[case::leading_dot_slash("\"./src\"", "path cannot contain a `.` segment")]
+#[case::trailing_slash("\"src/\"", "path cannot end with `/`")]
+#[case::empty_segment("\"src//x\"", "path cannot contain an empty segment")]
+#[case::dot_segment("\"src/./x\"", "path cannot contain a `.` segment")]
+#[case::dot_dot_segment("\"src/../x\"", "path cannot contain a `..` segment")]
+#[case::dot("\".\"", "path cannot contain a `.` segment")]
+#[case::dot_dot("\"..\"", "path cannot contain a `..` segment")]
+#[case::empty("\"\"", "path cannot be empty")]
+#[case::backslash("'src\\x'", "path cannot contain a backslash")]
+#[case::nul("\"src\\u0000x\"", "path cannot contain NUL")]
+#[case::url("\"https://example.test/src\"", "path cannot contain `:`")]
+#[case::drive_absolute("\"C:/src\"", "path cannot contain `:`")]
+#[case::drive_relative("\"C:src\"", "path cannot contain `:`")]
+fn rejects_invalid_alias_targets(#[case] value: &str, #[case] reason: &str) {
     let source = format!("[[imports.aliases]]\nprefix = \"@\"\ntarget = {value}\n");
-    let error = parse_err(&source);
-    assert!(
-        error.message().contains("invalid import alias target"),
-        "unexpected message: {}",
-        error.message()
-    );
+    let error = assert_error(&source, 3, 10, reason);
+    assert!(error.message().contains("invalid import alias target"));
 }
 
 #[test]
@@ -926,23 +1254,128 @@ fn empty_configuration_file_loads_defaults() {
 }
 
 #[test]
-fn load_reports_missing_or_invalid_configuration_file() {
+fn load_reports_invalid_configuration_with_relative_posix_path() {
     let temp = TempDir::new("bad-config");
-    let path = temp.write(CONFIG_FILE_NAME, "version = \"0.1\"\n[broken\n");
+    temp.write(CONFIG_FILE_NAME, "version = \"0.1\"\nlanguags = []\n");
     let error = load_from(temp.path()).expect_err("invalid configuration");
-    assert_eq!(error.path(), Some(path.as_path()));
-    assert!(error.line().is_some());
-    assert_ne!(error.message(), "");
+    assert_eq!(error.path(), Some(Path::new(CONFIG_FILE_NAME)));
+    assert_eq!(error.line(), Some(2));
+    assert_eq!(error.column(), Some(1));
+    assert_eq!(error.message(), "unknown key `languags`");
+    assert_eq!(
+        error.to_string(),
+        "bantay.toml:2:1: error: unknown key `languags`"
+    );
 }
 
 #[test]
-fn load_reports_non_utf8_configuration_file() {
+fn load_reports_toml_syntax_errors_with_relative_path_and_location() {
+    let temp = TempDir::new("bad-syntax");
+    temp.write(CONFIG_FILE_NAME, "version = \"0.1\"\n[broken\n");
+    let error = load_from(temp.path()).expect_err("invalid syntax");
+    assert_eq!(error.path(), Some(Path::new(CONFIG_FILE_NAME)));
+    assert_eq!(error.line(), Some(2));
+    assert_eq!(error.column(), Some(8));
+    assert!(error.to_string().starts_with("bantay.toml:2:8: error: "));
+    assert!(!error.to_string().contains('\\'));
+}
+
+#[test]
+fn load_reports_non_utf8_configuration_file_with_relative_path() {
     let temp = TempDir::new("non-utf8");
-    let path = temp.write_bytes(CONFIG_FILE_NAME, &[0xFF, 0xFE]);
+    temp.write_bytes(CONFIG_FILE_NAME, &[0xFF, 0xFE]);
     let error = load_from(temp.path()).expect_err("invalid utf8");
-    assert_eq!(error.path(), Some(path.as_path()));
+    assert_eq!(error.path(), Some(Path::new(CONFIG_FILE_NAME)));
     assert_eq!(error.line(), None);
     assert!(error.message().contains("cannot read configuration file"));
+    assert!(
+        error
+            .to_string()
+            .starts_with("bantay.toml: error: cannot read configuration file")
+    );
+}
+
+#[test]
+fn relative_start_paths_resolve_against_cwd_and_normalize() {
+    let temp = TempDir::new("relative");
+    temp.write(CONFIG_FILE_NAME, "include = [\"root/**\"]\n");
+    let child = temp.dir("child");
+
+    let dot = discover_in(Path::new("."), temp.path());
+    assert_eq!(dot.root(), temp.path());
+    assert_eq!(
+        dot.config_path(),
+        Some(temp.path().join(CONFIG_FILE_NAME).as_path())
+    );
+
+    for start in [
+        Path::new("child"),
+        Path::new("./child"),
+        Path::new("child/../child"),
+    ] {
+        let discovered = discover_in(start, temp.path());
+        assert_eq!(
+            discovered.root(),
+            child.as_path(),
+            "start {}",
+            start.display()
+        );
+        assert_eq!(discovered.config_path(), None);
+        assert!(!discovered.root().to_string_lossy().contains(".."));
+    }
+}
+
+#[test]
+fn relative_start_walks_to_git_worktree_root_and_finds_configuration() {
+    let temp = TempDir::new("relative-git");
+    fs::create_dir_all(temp.path().join(".git")).expect("git dir");
+    temp.write(CONFIG_FILE_NAME, "include = [\"root/**\"]\n");
+    temp.dir("a/b");
+
+    let discovered = discover_in(Path::new("a/b"), temp.path());
+    assert_eq!(discovered.root(), temp.path());
+    assert_eq!(
+        discovered.config_path(),
+        Some(temp.path().join(CONFIG_FILE_NAME).as_path())
+    );
+}
+
+#[test]
+fn public_discover_accepts_relative_start_from_current_directory() {
+    let temp = TempDir::new("relative-public");
+    temp.write(CONFIG_FILE_NAME, "include = [\"root/**\"]\n");
+    let cwd = std::env::current_dir().expect("current directory");
+    let Some(relative) = relative_path(&cwd, temp.path()) else {
+        return;
+    };
+    let discovered = discover(&relative).expect("discover");
+    assert_eq!(discovered.root(), temp.path());
+    assert_eq!(
+        discovered.config_path(),
+        Some(temp.path().join(CONFIG_FILE_NAME).as_path())
+    );
+}
+
+#[test]
+fn nearest_nested_worktree_stops_outer_configuration_lookup() {
+    let temp = TempDir::new("nested-worktree");
+    fs::create_dir_all(temp.path().join(".git")).expect("outer git dir");
+    temp.write(CONFIG_FILE_NAME, "include = [\"outer/**\"]\n");
+    let inner = temp.dir("inner");
+    fs::create_dir_all(inner.join(".git")).expect("inner git dir");
+    let nested = temp.dir("inner/src");
+
+    let without_config = discover(&nested).expect("discover");
+    assert_eq!(without_config.root(), inner.as_path());
+    assert_eq!(without_config.config_path(), None);
+
+    temp.write("inner/bantay.toml", "include = [\"inner/**\"]\n");
+    let with_config = discover(&nested).expect("discover");
+    assert_eq!(with_config.root(), inner.as_path());
+    assert_eq!(
+        with_config.config_path(),
+        Some(inner.join(CONFIG_FILE_NAME).as_path())
+    );
 }
 
 #[test]

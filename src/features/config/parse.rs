@@ -479,6 +479,9 @@ fn validate_canonical_relative(value: &str, allow_dot_root: bool) -> Result<(), 
     if value.contains('\\') {
         return Err("path cannot contain a backslash");
     }
+    if value.contains(':') {
+        return Err("path cannot contain `:`");
+    }
     if value.starts_with('/') {
         return Err("path cannot start with `/`");
     }
