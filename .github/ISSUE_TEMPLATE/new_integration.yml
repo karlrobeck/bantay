@@ -1,0 +1,82 @@
+name: New integration proposal
+description: Propose support for a new language, document format, profile, or schema integration.
+title: "[Integration]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template to propose a new integration such as a source language, document format,
+        profile (a specification layered over JSON/YAML/TOML), or schema validator. Explain the use
+        case and how it maps to the UAST and rule language. See the
+        [language reference](https://github.com/karlrobeck/bantay/wiki/Reference-Languages) and
+        [document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats) for
+        existing coverage.
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Integration type
+      options:
+        - New source language (code)
+        - New document format (data or markup)
+        - New profile (specification layered over JSON/YAML/TOML)
+        - Schema validation integration (JSON Schema, XSD, ...)
+        - Other integration
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Name and identifier
+      description: Proposed name and language/profile ID, for example `kotlin`, `hcl`, or `github_actions`.
+      placeholder: language ID or profile ID
+    validations:
+      required: true
+  - type: input
+    id: files
+    attributes:
+      label: File extensions and detection
+      description: File extensions and any content signals (keys, roots, filenames) that identify the format or profile.
+      placeholder: ".hcl, .tf; detected when ..."
+    validations:
+      required: true
+  - type: textarea
+    id: specification
+    attributes:
+      label: Specification and references
+      description: Link the authoritative grammar or specification, schema files, and any reference linters.
+    validations:
+      required: true
+  - type: textarea
+    id: uast
+    attributes:
+      label: UAST and syntax mapping
+      description: List the key constructs or keywords and the UAST node kinds and fields they should map to. Note anything that needs extension node kinds.
+      placeholder: |
+        - `function` -> `function_definition`
+        - ...
+    validations:
+      required: true
+  - type: textarea
+    id: rules
+    attributes:
+      label: Example rules and use cases
+      description: Show the `.bantay` rules you want to write and the checks or schema validation they need.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope and limitations
+      description: What should be covered in the first version, and what can be a documented coverage gap?
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and documentation and did not find this integration.
+          required: true
+        - label: I am not reporting a security vulnerability (see SECURITY.md for private reporting).
+          required: true

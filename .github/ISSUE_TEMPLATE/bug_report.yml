@@ -1,0 +1,75 @@
+name: Bug report
+description: Report a reproducible bug in bantay.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Before opening an issue, search existing issues and read the
+        [documentation wiki](https://github.com/karlrobeck/bantay/wiki).
+
+        Do not report security vulnerabilities here. Follow
+        [SECURITY.md](https://github.com/karlrobeck/bantay/blob/main/SECURITY.md) for private reporting.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+      placeholder: When I run ..., bantay ...
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Provide a minimal repository layout, command, or rule/config snippet that reproduces the problem.
+      placeholder: |
+        1. Add rules/example.bantay with ...
+        2. Run bantay ...
+        3. See ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: bantay version
+      description: Version from `bantay --version`, the release tag, or the documentation revision. Write "docs/spec only" if the bug is not in the CLI.
+      placeholder: 0.1.0
+    validations:
+      required: false
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, install method, and relevant tool versions (for example Rust or Node).
+      placeholder: Windows 11, GitHub Release installer; Rust 1.85
+    validations:
+      required: false
+  - type: textarea
+    id: rule-snippet
+    attributes:
+      label: Rule or configuration snippet
+      description: Include the relevant `.bantay` rule or `bantay.toml` content. Remove secrets and private data.
+      placeholder: |
+        ```bantay
+        rule example { ... }
+        ```
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Output or logs
+      description: Paste the diagnostic output or error message. Remove secrets and private data.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and did not find a duplicate.
+          required: true
+        - label: I removed secrets and private data from this report.
+          required: true

@@ -1,0 +1,65 @@
+name: Feature request
+description: Suggest an improvement to bantay's language, rules, CLI, or documentation.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe the problem you want solved and the behavior you expect. For a new language,
+        document format, profile, or schema integration, use the **New integration proposal**
+        template instead.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What are you trying to do, and what is missing or difficult today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe the rule, syntax, CLI behavior, or documentation change you want. Include a `.bantay` snippet if useful.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds or other designs you have considered.
+    validations:
+      required: false
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Which parts of bantay does this affect?
+      multiple: true
+      options:
+        - Rule language (syntax, patterns, tokens, keywords)
+        - Code rules and UAST (Rust, TypeScript, JavaScript)
+        - Document formats (JSON, YAML, TOML, XML, HTML)
+        - Profiles and schema validation
+        - File conventions and layout rules
+        - CLI and configuration
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example
+      description: Show the input and expected behavior, for example a rule and the diagnostic it should report.
+    validations:
+      required: false
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I searched existing issues and documentation and did not find a duplicate.
+          required: true
+        - label: This is not a security vulnerability (see SECURITY.md for private reporting).
+          required: true
