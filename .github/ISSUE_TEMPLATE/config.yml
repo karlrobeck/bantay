@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/karlrobeck/bantay/security/advisories/new
+    about: Report a vulnerability privately as described in SECURITY.md.
+  - name: Documentation and language reference
+    url: https://github.com/karlrobeck/bantay/wiki
+    about: Read the v0.1.0 language specification, UAST, and examples.
+  - name: Contributing guide
+    url: https://github.com/karlrobeck/bantay/blob/main/CONTRIBUTING.md
+    about: Read the branching, release, and contribution guidelines.
