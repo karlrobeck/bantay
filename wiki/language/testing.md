@@ -293,6 +293,11 @@ validation errors. See the fixture matrix for per-rule-kind field restrictions.
 
 ## CLI contract
 
+General CLI conventions (streams, repository-relative paths, line and column numbering, colors and
+timestamps, exit-code meanings, and repository-root/configuration discovery) are defined in
+[CLI](https://github.com/karlrobeck/bantay/wiki/Reference-CLI). This section defines the
+`bantay test` command.
+
 `bantay test [PATH...] [--filter <rule_id>]` runs test files in isolated unit-test mode.
 
 ### Discovery and filtering

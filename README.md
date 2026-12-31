@@ -13,6 +13,8 @@ An all-in-one rule enforcer and linter for your codebase, powered by a custom fi
 The v0.1.0 language specification lives in the [bantay wiki](https://github.com/karlrobeck/bantay/wiki):
 
 - [Language overview](https://github.com/karlrobeck/bantay/wiki/Language-Overview)
+- [CLI](https://github.com/karlrobeck/bantay/wiki/Reference-CLI) (`bantay lint`, `bantay test`, and
+  `bantay ast`)
 - [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens) and
   [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords)
 - [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) and

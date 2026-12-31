@@ -21,6 +21,7 @@
 - [UAST](Reference-UAST)
 - [Supported languages](Reference-Languages)
 - [Rulebase and configuration](Reference-Rulebase)
+- [CLI](Reference-CLI)
 - [External references](External-References)
 
 **Guides and examples**
