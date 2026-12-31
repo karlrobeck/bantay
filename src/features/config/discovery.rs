@@ -10,6 +10,9 @@ use crate::features::config::{CONFIG_FILE_NAME, ConfigError, DiscoveredRoot};
 /// `start` is checked. When no configuration file is found, the root is the Git worktree root or
 /// `start`.
 pub fn discover(start: &Path) -> Result<DiscoveredRoot, ConfigError> {
+    if start.is_absolute() {
+        return Ok(discover_in(start, Path::new("")));
+    }
     let cwd = std::env::current_dir().map_err(|error| {
         ConfigError::global(format!("cannot determine current directory: {error}"))
     })?;
@@ -17,6 +20,8 @@ pub fn discover(start: &Path) -> Result<DiscoveredRoot, ConfigError> {
 }
 
 /// Locates `bantay.toml` and the repository root for `start` resolved against `cwd`.
+///
+/// Paths are normalized lexically (`cwd`/`.`/`..`); symlinks are not resolved.
 pub fn discover_in(start: &Path, cwd: &Path) -> DiscoveredRoot {
     let start = normalize_absolute(start, cwd);
     let worktree_root = git_worktree_root(&start);

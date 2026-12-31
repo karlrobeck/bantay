@@ -1,7 +1,5 @@
 //! Supported language identifiers shared by configuration and UAST slices.
 
-#![cfg_attr(not(test), allow(dead_code))]
-
 use std::fmt;
 
 /// One of the eight supported bantay language IDs.

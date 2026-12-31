@@ -36,12 +36,8 @@ fn assert_error(source: &str, line: usize, column: usize, needle: &str) -> Confi
     assert_eq!(error.line(), Some(line), "line for {error}");
     assert_eq!(error.column(), Some(column), "column for {error}");
     assert_eq!(error.path(), Some(Path::new(CONFIG_PATH)));
-    let display = error.to_string();
-    let prefix = format!("{CONFIG_PATH}:{line}:{column}: error: ");
-    assert!(
-        display.starts_with(&prefix),
-        "expected display starting with {prefix:?}, got {display:?}"
-    );
+    let expected = format!("{CONFIG_PATH}:{line}:{column}: error: {}", error.message());
+    assert_eq!(error.to_string(), expected);
     error
 }
 
@@ -51,21 +47,32 @@ struct TempDir {
 
 impl TempDir {
     fn new(label: &str) -> Self {
+        Self::create(&std::env::temp_dir(), label, true)
+    }
+
+    fn in_base(base: &Path, label: &str) -> Self {
+        Self::create(base, label, false)
+    }
+
+    fn create(base: &Path, label: &str, require_outside_git: bool) -> Self {
         static COUNTER: AtomicU64 = AtomicU64::new(0);
+        fs::create_dir_all(base).expect("create temp base directory");
         loop {
             let count = COUNTER.fetch_add(1, Ordering::Relaxed);
-            let mut path = std::env::temp_dir();
+            let mut path = base.to_path_buf();
             path.push(format!(
                 "bantay-config-{label}-{}-{count}",
                 std::process::id()
             ));
             match fs::create_dir(&path) {
                 Ok(()) => {
-                    assert!(
-                        !has_git_ancestor(&path),
-                        "temp directory {} is inside a Git worktree; outside-Git tests need a non-repository temp location",
-                        path.display()
-                    );
+                    if require_outside_git && has_git_ancestor(&path) {
+                        let _ = fs::remove_dir(&path);
+                        panic!(
+                            "temp directory {} is inside a Git worktree; outside-Git tests need a non-repository temp location",
+                            path.display()
+                        );
+                    }
                     return Self { path };
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
@@ -414,8 +421,11 @@ fn reports_the_first_error_in_source_order() {
 
 #[test]
 fn parses_rulebase_paths() {
-    let config = parse_ok("rulebase = [\".\", \"rules\", \"nested/rules\"]\n");
-    assert_eq!(config.rulebase(), [".", "rules", "nested/rules"]);
+    let config = parse_ok("rulebase = [\".\", \"rules\", \"nested/rules\", \"rules:2024\"]\n");
+    assert_eq!(
+        config.rulebase(),
+        [".", "rules", "nested/rules", "rules:2024"]
+    );
 }
 
 #[rstest]
@@ -426,9 +436,9 @@ fn parses_rulebase_paths() {
 #[case::empty_segment("\"a//b\"", "path cannot contain an empty segment")]
 #[case::dot_segment("\"a/./b\"", "path cannot contain a `.` segment")]
 #[case::dot_dot_segment("\"a/../b\"", "path cannot contain a `..` segment")]
-#[case::drive_absolute("\"C:/abs\"", "path cannot contain `:`")]
-#[case::drive_relative("\"C:abs\"", "path cannot contain `:`")]
-#[case::url("\"https://example.test/x\"", "path cannot contain `:`")]
+#[case::drive_absolute("\"C:/abs\"", "Windows drive prefix")]
+#[case::drive_relative("\"C:abs\"", "Windows drive prefix")]
+#[case::url("\"https://example.test/x\"", "path cannot be a URL")]
 fn rejects_invalid_rulebase_paths(#[case] value: &str, #[case] reason: &str) {
     let source = format!("rulebase = [{value}]\n");
     let error = assert_error(&source, 1, 13, reason);
@@ -789,12 +799,19 @@ imports = { aliases = [
 ] }
 "#,
     );
-    assert_eq!(inline.schemas(), tables.schemas());
-    assert_eq!(inline.aliases(), tables.aliases());
+    assert_eq!(tables.schemas().len(), 2);
+    assert_eq!(tables.aliases().len(), 2);
+    assert_eq!(tables.rule_overrides().len(), 1);
+    assert_eq!(
+        tables.rule_override("a").map(RuleOverride::level),
+        Some(Level::Warn)
+    );
     assert_eq!(
         inline.rule_override("a").map(RuleOverride::level),
-        tables.rule_override("a").map(RuleOverride::level)
+        Some(Level::Warn)
     );
+    assert_eq!(inline.schemas(), tables.schemas());
+    assert_eq!(inline.aliases(), tables.aliases());
 }
 
 #[rstest]
@@ -897,9 +914,9 @@ fn rejects_bad_schemas(
 #[case::dot_dot("\"..\"", "path cannot contain a `..` segment")]
 #[case::backslash("'schemas\\s.json'", "path cannot contain a backslash")]
 #[case::nul("\"schemas\\u0000s.json\"", "path cannot contain NUL")]
-#[case::url("\"https://example.test/s.json\"", "path cannot contain `:`")]
-#[case::drive_absolute("\"C:/abs.json\"", "path cannot contain `:`")]
-#[case::drive_relative("\"C:abs.json\"", "path cannot contain `:`")]
+#[case::url("\"https://example.test/s.json\"", "path cannot be a URL")]
+#[case::drive_absolute("\"C:/abs.json\"", "Windows drive prefix")]
+#[case::drive_relative("\"C:abs.json\"", "Windows drive prefix")]
 fn rejects_invalid_schema_file_paths(#[case] value: &str, #[case] reason: &str) {
     let source = format!("[[schemas]]\ninclude = [\"*.json\"]\nfile = {value}\n");
     let error = assert_error(&source, 3, 8, reason);
@@ -919,13 +936,12 @@ fn rejects_metacharacters_in_alias_targets(#[case] target: &str, #[case] reason:
 
 #[test]
 fn rejects_alias_table_instead_of_array() {
-    let error = assert_error(
+    let _ = assert_error(
         "[imports.aliases]\nprefix = \"@\"\ntarget = \"src\"\n",
         1,
         1,
         "expected array of tables for `imports.aliases`, found table",
     );
-    assert_eq!(error.line(), Some(1));
 }
 
 #[rstest]
@@ -1052,9 +1068,19 @@ target = "src/shared"
 "#,
     );
     assert_eq!(config.aliases().len(), 3);
-    assert_eq!(config.aliases()[0].prefix(), "@");
-    assert_eq!(config.aliases()[1].prefix(), "@/features");
-    assert_eq!(config.aliases()[2].target(), "src/shared");
+    let pairs: Vec<(&str, &str)> = config
+        .aliases()
+        .iter()
+        .map(|alias| (alias.prefix(), alias.target()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            ("@", "src"),
+            ("@/features", "src/features"),
+            ("@shared", "src/shared")
+        ]
+    );
 }
 
 #[rstest]
@@ -1069,9 +1095,9 @@ target = "src/shared"
 #[case::empty("\"\"", "path cannot be empty")]
 #[case::backslash("'src\\x'", "path cannot contain a backslash")]
 #[case::nul("\"src\\u0000x\"", "path cannot contain NUL")]
-#[case::url("\"https://example.test/src\"", "path cannot contain `:`")]
-#[case::drive_absolute("\"C:/src\"", "path cannot contain `:`")]
-#[case::drive_relative("\"C:src\"", "path cannot contain `:`")]
+#[case::url("\"https://example.test/src\"", "path cannot be a URL")]
+#[case::drive_absolute("\"C:/src\"", "Windows drive prefix")]
+#[case::drive_relative("\"C:src\"", "Windows drive prefix")]
 fn rejects_invalid_alias_targets(#[case] value: &str, #[case] reason: &str) {
     let source = format!("[[imports.aliases]]\nprefix = \"@\"\ntarget = {value}\n");
     let error = assert_error(&source, 3, 10, reason);
@@ -1087,6 +1113,18 @@ target = "does/not/exist"
 "#,
     );
     assert_eq!(config.aliases()[0].target(), "does/not/exist");
+}
+
+#[test]
+fn accepts_colons_in_posix_names_outside_drive_prefixes_and_urls() {
+    let config = parse_ok(
+        "rulebase = [\"rules:2024\"]\n\
+         [[schemas]]\ninclude = [\"*.json\"]\nfile = \"schemas/a:b.json\"\n\
+         [[imports.aliases]]\nprefix = \"@\"\ntarget = \"src/foo:bar\"\n",
+    );
+    assert_eq!(config.rulebase(), ["rules:2024"]);
+    assert_eq!(config.schemas()[0].file(), "schemas/a:b.json");
+    assert_eq!(config.aliases()[0].target(), "src/foo:bar");
 }
 
 #[test]
@@ -1342,12 +1380,11 @@ fn relative_start_walks_to_git_worktree_root_and_finds_configuration() {
 
 #[test]
 fn public_discover_accepts_relative_start_from_current_directory() {
-    let temp = TempDir::new("relative-public");
-    temp.write(CONFIG_FILE_NAME, "include = [\"root/**\"]\n");
     let cwd = std::env::current_dir().expect("current directory");
-    let Some(relative) = relative_path(&cwd, temp.path()) else {
-        return;
-    };
+    let temp = TempDir::in_base(&cwd.join("target"), "relative-public");
+    temp.write(CONFIG_FILE_NAME, "include = [\"root/**\"]\n");
+    let relative = relative_path(&cwd, temp.path()).expect("fixture is under cwd");
+    assert!(relative.is_relative());
     let discovered = discover(&relative).expect("discover");
     assert_eq!(discovered.root(), temp.path());
     assert_eq!(

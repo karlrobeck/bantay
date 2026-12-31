@@ -479,8 +479,12 @@ fn validate_canonical_relative(value: &str, allow_dot_root: bool) -> Result<(), 
     if value.contains('\\') {
         return Err("path cannot contain a backslash");
     }
-    if value.contains(':') {
-        return Err("path cannot contain `:`");
+    let bytes = value.as_bytes();
+    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+        return Err("path cannot start with a Windows drive prefix");
+    }
+    if value.contains("://") {
+        return Err("path cannot be a URL");
     }
     if value.starts_with('/') {
         return Err("path cannot start with `/`");
