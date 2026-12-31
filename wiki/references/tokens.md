@@ -7,8 +7,9 @@ the reserved word list. The grammar that consumes these tokens is in
 [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax).
 
 - Rule files are UTF-8; tokens carry 0-based byte offsets and 1-based line/column positions.
-- Snippet, regex, string, and path-pattern bodies have their own contents; DSL keywords and
-  comments are not recognized inside them (except metavariable placeholders in snippets).
+- Snippet, regex, string, path-pattern, JSONPath, and XPath bodies have their own contents; DSL
+  keywords and comments are not recognized inside them (except metavariable placeholders in
+  snippets).
 
 ## Trivia
 
@@ -26,8 +27,10 @@ the reserved word list. The grammar that consumes these tokens is in
 | Keywords | `IDENT` matching a reserved word | There are 28 active keywords and a reserved-for-future list; see [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords) |
 
 Identifiers are ASCII in v0.1.0. Hyphens are not valid in identifiers (the rule ID
-convention is snake_case). Language IDs (`rust`, `typescript`, `javascript`) are contextual
-identifiers, not reserved keywords.
+convention is snake_case). Language IDs (`rust`, `typescript`, `javascript` for code; `json`,
+`yaml`, `toml` for data; `xml`, `html` for markup) are contextual identifiers, not reserved
+keywords. Profile IDs (`openapi`, `json_schema`, `compose`, `kubernetes`) are contextual
+identifiers in `profile` metadata.
 
 ## Metavariables
 
@@ -37,8 +40,8 @@ identifiers, not reserved keywords.
 | `ANON_METAVAR` | `$_` | Anonymous capture; matches without binding |
 | `SPREAD_METAVAR` | `$...` | Spread capture; zero or more nodes where a list is accepted |
 
-- `$program` and `$filename` are predefined metavariables (root UAST node and current
-  repository-relative path).
+- `$program`, `$document`, and `$filename` are predefined metavariables: the code root `program`
+  node, the document root `document` node, and the current repository-relative path.
 - Metavariables whose name starts with `bantay_` (`$bantay_*`) are reserved for the implementation.
 - `$name` and `${name}` are equivalent naming forms; the braced form disambiguates a name adjacent
   to identifier characters. `${_}` is not valid (use `$_`).
@@ -117,6 +120,26 @@ Both snippet forms are lowered to the [UAST](https://github.com/karlrobeck/banta
 - The full semantics, capture rules, and validation rules are in
   [File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions).
 
+### Selector literals
+
+| Token | Lexeme | Notes |
+| --- | --- | --- |
+| `JSONPATH` | `jp"..."` | Single-line JSONPath selector for data-family rules (`json`, `yaml`, `toml`) |
+| `XPATH` | `xp"..."` | Single-line XPath selector for markup-family rules (`xml`, `html`) |
+
+- Both literals are single-line. The only escape recognized by the lexer is `\"`, denoting a
+  literal quote character; any other backslash is copied together with the following character
+  unchanged.
+- The body is passed to the selector engine verbatim: RFC 9535 JSONPath plus the documented key
+  extensions for `jp"..."` (see [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats)),
+  and an XPath 1.0 subset for `xp"..."`.
+- Prefer single-quoted strings inside selector bodies (for example
+  `jp"$.paths.*[?(@property == 'get')]"`) so double quotes do not need escaping.
+- Selector bodies are not DSL code: keywords, comments, metavariables, and `p"..."`/`r"..."` rules
+  do not apply inside them.
+- CSS selector literals (`css"..."`) are not part of v0.1.0 and are reserved for a future version.
+- Invalid selector syntax is a rule validation error, not a lexical error.
+
 ### Numbers, booleans, and null
 
 | Token | Lexeme | Notes |
@@ -179,22 +202,23 @@ files:
 1. At `/`: `//` and `/*` are comments; a single `/` is a reserved character and an error.
 2. At `$`: `${` opens a braced metavariable; `$...` is a spread; `$_` is anonymous; `$name` is a
    named metavariable; any other continuation is a lexical error.
-3. At `r` or `p` immediately followed by `"`: lex a `REGEX` or `PATH_PATTERN` respectively.
-   Otherwise lex an `IDENT`.
-4. At an identifier immediately followed by `"`: if the identifier is a supported language ID
+3. At `r`, `p`, `jp`, or `xp` immediately followed by `"`: lex a `REGEX`, `PATH_PATTERN`,
+   `JSONPATH`, or `XPATH` respectively. Otherwise lex an `IDENT`.
+4. At an identifier immediately followed by `"`: if the identifier is a code language ID
    (`rust`, `typescript`, `javascript`), lex a `LANGUAGE_SNIPPET`; otherwise lex the identifier and
-   the string as separate tokens.
+   the string as separate tokens. Data and markup language IDs (`json`, `yaml`, `toml`, `xml`,
+   `html`) do not form snippets.
 5. Operators use longest match: `=>`, `<:`, and `+=` before `=`; then `!` and `-`.
 6. Identifiers are lexed greedily, then matched against the keyword table case-sensitively.
-7. The contents of `STRING`, `SNIPPET`, `LANGUAGE_SNIPPET`, `REGEX`, and `PATH_PATTERN` are scanned
-   to their closing delimiter with the escape rules above; a newline in a single-line literal
-   (all except `SNIPPET`) is a lexical error.
+7. The contents of `STRING`, `SNIPPET`, `LANGUAGE_SNIPPET`, `REGEX`, `PATH_PATTERN`, `JSONPATH`,
+   and `XPATH` are scanned to their closing delimiter with the escape rules above; a newline in a
+   single-line literal (all except `SNIPPET`) is a lexical error.
 
 ## Lexical errors
 
 | Error | Example |
 | --- | --- |
-| Unterminated string, snippet, language snippet, regex, path pattern, or block comment | `"open`, `` `open ``, `r"open`, `/* open` |
+| Unterminated string, snippet, language snippet, regex, path pattern, JSONPath, XPath, or block comment | `"open`, `` `open ``, `r"open`, `jp"$.a`, `xp"//a`, `/* open` |
 | Invalid escape sequence | `"\q"`, `p"\d"` |
 | Invalid metavariable | `$1`, `$`, `${}` |
 | Unknown or reserved character outside literals | `;`, `:`, `@`, `?`, `#`, bare `/` |

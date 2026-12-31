@@ -152,5 +152,5 @@ rulebase = ["rules"]
 exclude = ["dist/**", "generated/**", "node_modules/**"]
 ```
 
-Selected files for code rules are those matching `include` (default all), not matching `exclude`,
+Selected files for pattern rules are those matching `include` (default all), not matching `exclude`,
 not Git-ignored, and in a language allowed by the rule and configuration.

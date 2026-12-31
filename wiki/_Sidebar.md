@@ -7,6 +7,8 @@
 - [Patterns](Language-Patterns)
 - [Rules](Language-Rules)
 - [File conventions](Language-File-Conventions)
+- [Document formats](Language-Document-Formats)
+- [Profiles and schema validation](Language-Profiles)
 
 **Reference**
 
@@ -22,3 +24,6 @@
 - [Rust examples](Examples-Rust)
 - [TypeScript/JavaScript examples](Examples-TypeScript-JavaScript)
 - [Repository conventions](Examples-Repository-Conventions)
+- [OpenAPI examples](Examples-OpenAPI)
+- [Kubernetes and Compose examples](Examples-Kubernetes-Compose)
+- [Data and markup examples](Examples-Data-Markup)

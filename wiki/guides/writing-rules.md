@@ -186,16 +186,72 @@ rule feature_file_naming {
 See [File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions) and
 [Repository convention examples](https://github.com/karlrobeck/bantay/wiki/Examples-Repository-Conventions).
 
-## 7. Checklist before publishing a rule
+## 7. Lint documents and configuration
+
+Data formats (JSON, YAML, TOML) and markup formats (XML, HTML) are pattern rules in their own
+language families. Use selectors to reach nodes and document UAST node patterns for structural
+checks. Document rules are diagnostics-only in v0.1.0.
+
+```bantay
+// rules/openapi_operation_summary.bantay
+rule openapi_operation_summary {
+  title = "Require operation summaries",
+  description = "Every operation needs a summary.",
+  level = "warn",
+  profile = openapi,
+  languages = [json, yaml],
+  pattern jp"$.paths.*[?(@property == 'get' || @property == 'post')]" as $operation where {
+    ! $operation <: jp"$.summary",
+    register_diagnostic(span = $operation, message = "Add a summary to this operation.")
+  }
+}
+```
+
+```bantay
+// rules/html_img_requires_alt.bantay
+rule html_img_requires_alt {
+  level = "warn",
+  description = "Every HTML image must have an alt attribute.",
+  languages = [html],
+  pattern xp"//img[not(@alt)]" as $image where {
+    register_diagnostic(span = $image, message = "Add an alt attribute to every image.")
+  }
+}
+```
+
+- Target selectors at the right family: `jp"..."` for `json`/`yaml`/`toml`, `xp"..."` for
+  `xml`/`html`. Do not mix code, data, and markup languages in one rule.
+- Selectors are subject-relative. At top level they start from the document subject (each YAML
+  document for YAML); in conditions `$x <: jp"..."` starts from `$x`. Select the parent and negate a
+  child selector to report missing members: `! $parent <: jp"$.summary"`.
+- Use `profile = openapi | json_schema | compose | kubernetes` to gate rules to detected documents.
+  Profiles do not bundle schemas or rules.
+- Validate with repository-local JSON Schemas: use `schema(file = p"...", dialect = "...")` inside
+  a rule, or `[[schemas]]` entries in `bantay.toml` for whole-file validation with one diagnostic per
+  violation. Schema files and `$ref`s stay inside the repository.
+- Set `resolve_refs = true` when selectors should see resolved `$ref` targets; raw node patterns
+  still see the `$ref` mapping.
+- Document rules do not accept `=>`, `fix_kind`, or snippets.
+
+See [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats),
+[Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles), and the
+[OpenAPI](https://github.com/karlrobeck/bantay/wiki/Examples-OpenAPI),
+[Kubernetes and Compose](https://github.com/karlrobeck/bantay/wiki/Examples-Kubernetes-Compose),
+and [Data and markup](https://github.com/karlrobeck/bantay/wiki/Examples-Data-Markup) examples.
+
+## 8. Checklist before publishing a rule
 
 - Rule ID is snake_case, matches the file name, and is unique in the rulebase.
 - Exactly one rule body (`pattern`, `files`, or `layout`).
-- Code rules set `languages` when the target is narrower than the configured languages; bare
-  backtick snippets are used only when the effective language set has one language.
-- At least one `register_diagnostic` call exists in code and file rules, with `span` for code rules
-  and `path` for file rules.
-- Fixes appear only in code rules, use `fix_kind` when the default `unsafe` is not intended, and tag
-  replacements in multi-language rules.
+- A pattern rule targets one family (code, data, or markup); `languages` is set when the target is
+  narrower than the configured languages, and bare backtick snippets are used only when the
+  effective language set has one code language.
+- At least one `register_diagnostic` call exists in pattern and file rules, with `span` for
+  code/data/markup rules and `path` for file rules.
+- Fixes appear only in code-family rules, use `fix_kind` when the default `unsafe` is not intended,
+  and tag replacements in multi-language rules.
+- Document rules use selectors (`jp"..."`/`xp"..."`) and span diagnostics, set `profile` only on
+  data rules, and wire schemas with `schema(...)` or `[[schemas]]`.
 - File rules use `not`/`!` to express violations; captures are tested with string or regex patterns.
 - Path patterns use `/` separators, contain no leading/trailing slash or `.`/`..` segments, and do
   not rely on captures inside `layout require`.
