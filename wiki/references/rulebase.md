@@ -208,7 +208,8 @@ one case. `test` is not an active keyword and test files add no active keyword (
   a filter matching no test declaration is exit 2.
 - **Fixture paths:** `fixture = p"..."` parameter files and `file`/`support file` storage paths are
   repository-relative concrete paths resolved from the repository root and confined inside it; the
-  `fixture` path cannot contain placeholders and there is no sidecar auto-discovery.
+  `fixture` path is not placeholder-expanded (placeholder syntax there is a validation error) and
+  there is no sidecar auto-discovery.
 - **Validation order:** configuration, the complete rulebase, all discovered test files, referenced
   `fixture.json` files, and virtual schemas are validated before execution. Validation errors exit 2.
 - **Zero tests:** default discovery finding zero test files exits 0 with a deterministic summary;
@@ -219,10 +220,11 @@ one case. `test` is not an active keyword and test files add no active keyword (
   selection (`include`, `exclude`, `.git/`, Git-ignore), config `languages`, config
   `[rules.<id>].level` overrides, and config-level `level = "off"` gating. Config syntax/keys are
   still validated, repository `[[imports.aliases]]` entries are loaded for dependency tests, and
-  `[[schemas]]` whole-file mappings are not executed. Target fixture languages are validated against
-  rule metadata `languages` and profile compatibility per case (see
-  [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing#test-isolation-and-configuration));
-  rule metadata `level = "off"` runs tests with severity `"warn"`.
+  `[[schemas]]` whole-file mappings are not executed. For `pattern` and `dependencies` cases, target
+  fixture languages are the effective test languages and must satisfy declared `languages` membership
+  and profile compatibility; `files` and `layout` cases are language-agnostic (see
+  [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing#test-isolation-and-configuration)).
+  Rule metadata `level = "off"` runs tests with severity `"warn"`.
 - **Output and exit codes:** deterministic human-readable stdout with repository-relative source
   locations and expected/actual diffs; errors on stderr; no timestamps, durations, absolute paths,
   or TTY-dependent colors. Exit `0` all selected tests passed, `1` test assertion/fix failure, `2`

@@ -105,11 +105,12 @@ their `source`; attributes are not represented and the import remains a dependen
   (except `.git/`). Files excluded by config `include`/`exclude` or Git-ignore remain resolvable
   targets; `to` clauses may match resolved excluded or ignored target paths. This avoids false
   unresolved diagnostics for imports of generated or ignored files.
-  - The index walk does not follow directory symlinks. A symlinked file inside the repository root
-    is indexed under its repository-relative path only when its resolved target stays inside the
-    root; escaping or broken symlink entries are excluded from the index. Resolving an import that
-    lexically reaches an excluded escaping symlink (or traverses an escaping directory symlink)
-    produces the escape/invalid-path resolution diagnostic.
+  - The index walk records symlink entries without leaving the repository root. A non-escaping
+    symlinked directory is traversed and its contained files are indexed under the symlink's
+    repository-relative path; a non-escaping symlinked file is indexed under its repository-relative
+    path. Escaping or broken symlink entries are not traversed or indexed but are recorded; resolving
+    an import that lexically reaches or traverses one produces the escape/invalid-path resolution
+    diagnostic without probing outside the root.
 - **Importer selection.** Importers are selected repository files in the rule's effective languages,
   using normal selection rules (`include`/`exclude`, `.git/`, Git-ignore). Resolution does not run
   when a dependency rule's effective language set is empty.
@@ -129,16 +130,17 @@ their `source`; attributes are not represented and the import remains a dependen
   schemes (`http:`, `https:`, `node:`, `data:`, and other protocols) and other bare package
   specifiers are `external` and skipped by repository path clauses.
 - **Query and hash suffixes.** `./foo?raw` and `./foo#fragment` are unsupported in v0.1.0 and
-  produce a resolution diagnostic.
+  produce the unsupported-specifier resolution diagnostic.
 
 ### TypeScript and JavaScript
 
 1. **Classify and expand:** invalid path syntax (leading `/`, drive prefix, UNC/backslash, NUL)
-   reports the escape/invalid-path resolution diagnostic before external classification. Relative
-   paths (`.`, `..`, `./...`, `../...`) resolve from the importing file's directory; alias
-   specifiers replace the longest matching raw prefix with its target in one pass (no recursive
-   alias matching); then lexically normalize POSIX segments and reject `..` escapes. `.`, `..`, and a
-   trailing `/` are directory-only requests (index candidates only).
+   reports the escape/invalid-path resolution diagnostic before external classification. Query or
+   hash suffixes (`?`, `#`) report the unsupported-specifier resolution diagnostic before path
+   expansion. Relative paths (`.`, `..`, `./...`, `../...`) resolve from the importing file's
+   directory; alias specifiers replace the longest matching raw prefix with its target in one pass
+   (no recursive alias matching); then lexically normalize POSIX segments and reject `..` escapes.
+   `.`, `..`, and a trailing `/` are directory-only requests (index candidates only).
 2. **Resolve against the full repository file index in this order:**
 
 | Case | Candidate order |
@@ -202,17 +204,25 @@ members are not read.
 - **Package `src/` fallback:** for other files under a package `src/` directory, the nearest ancestor
   directory `P` containing `src/lib.rs` or `src/main.rs` supplies the crate root: `src/lib.rs` if
   present, else `src/main.rs`; the root directory is `P/src`.
-- If no root applies, `crate::` paths are unresolved and report a resolution diagnostic.
+- If no root applies, `crate::`, `self::`, and `super::` leaves are unresolved and report a
+  resolution diagnostic.
 - The file's module path derives from its path relative to the crate root file's directory: crate
   root file -> empty; `<root>/<segments>.rs` -> segments; `<root>/<segments>/mod.rs` -> segments.
   Enclosing inline `module_definition` ancestors (non-null `body`) append their names as module
   segments.
+- **Module directory:** let `module-dir(F)` be the directory in which external child modules of file
+  `F` are looked up. It is `<rootdir>` for crate root files (`lib.rs`, `main.rs`, and directory-form
+  target `main.rs` files), and `<root>/<segments>` for a module file `<root>/<segments>.rs` or
+  `<root>/<segments>/mod.rs`.
 - **Inline module index:** inline modules have no separate file. The resolver builds an index from
   `module_definition` nodes with non-null `body` in all `.rs` files in the repository file index,
-  keyed by logical module path (file module path plus inline names) and mapped to the enclosing
-  repository-relative file path. Support files in test virtual repositories participate in this
-  index. External child modules of an inline module map under the enclosing file's module directory
-  plus the inline names.
+  keyed by `(crate root, logical module path)` (a per-crate map from file module path plus inline
+  names to the enclosing repository-relative file path). Resolution looks up only entries belonging
+  to the importing file's crate root; inline modules never resolve across crate roots. Support files
+  in test virtual repositories participate in their crate's index.
+- External child modules of an inline module map under `module-dir(F)` plus the inline names: a child
+  `child` declared in inline names `I1::...::In` maps to
+  `module-dir(F)/I1/.../In/child.rs` or `module-dir(F)/I1/.../In/child/mod.rs`.
 
 #### Path algorithm
 
@@ -222,19 +232,26 @@ members are not read.
   paths are not resolved (documented gap).
 - A logical module path `a::b` maps to file candidates `<rootdir>/a/b.rs` and
   `<rootdir>/a/b/mod.rs`; the crate root file itself represents the empty module path. Inline module
-  index entries map logical module paths to their enclosing file.
-- To resolve a leaf: find the longest logical module prefix that matches either a file-backed module
-  candidate or an inline module index entry (for glob leaves, strip the trailing `::*` first; a
-  `self` leaf resolves its full prefix).
+  index entries for the importer's crate root map logical module paths to their enclosing file;
+  entries from other crate roots are ignored.
+- To resolve a leaf: consider file-backed module candidates and inline module index entries for the
+  importer's crate root. Find the longest logical module prefix that matches either source (for glob
+  leaves, strip the trailing `::*` first; a `self` leaf resolves its full prefix).
   - If the longest match identifies multiple different repository-relative files (both `foo.rs` and
-    `foo/mod.rs` exist, or a file module and an inline module declaration collide at the same module
-    path), report an ambiguous-module resolution diagnostic and resolve no edge.
+    `foo/mod.rs` exist, or a file module and an inline module declaration in the same crate collide
+    at the same module path, or multiple inline declarations in the same crate match), report an
+    ambiguous-module resolution diagnostic and resolve no edge.
   - Otherwise the target is the single matching file (the module file or the inline module's
     enclosing file); any remaining leaf segments are items in that module.
   - If no non-empty module prefix matches and the leaf has exactly one segment, resolve it to the
     crate root file (an item in the root). An empty logical path resolves to the crate root file.
     Otherwise report an unresolved-import resolution diagnostic. This is a file-convention
     approximation; item-vs-module ambiguity is documented.
+- Rust attempted-candidate order for `<candidates>`: for each logical module prefix from longest to
+  shortest (down to one segment), list file candidates `<rootdir>/<prefix>.rs` then
+  `<rootdir>/<prefix>/mod.rs`, deduplicating after first occurrence. Inline index entries are not file
+  candidates. When no crate root applies or no candidate paths are attempted, `<candidates>` renders
+  as `none`.
 - Resolve grouped/glob/alias leaves independently: a glob leaf `path::*` resolves the module prefix
   before `::*`; a `self` leaf resolves its full prefix; `as` aliases do not change the target. Two
   violating leaves in one statement produce two rule diagnostics at the same span in deterministic
@@ -298,29 +315,37 @@ Resolution diagnostics are **engine-scoped**, not rule diagnostics.
   `use` node span, path-qualified by importer file. Stable message expansions:
   - `<importer>` is the repository-relative POSIX path of the importing file.
   - `<specifier>` is the raw `import_statement.source`/`export_statement.source` specifier for
-    TypeScript/JavaScript, the raw specifier for invalid-path/unmatched-prefix diagnostics, and the
-    leaf `specifier.name` for a single unresolved Rust leaf.
+    TypeScript/JavaScript, the raw specifier for invalid-path/unmatched-prefix/unsupported-specifier
+    diagnostics, and the leaf `specifier.name` for a single unresolved Rust leaf.
   - `<candidates>` is the comma-space-separated list of repository-relative POSIX file paths in
-    attempted order, with duplicates removed after their first occurrence.
+    attempted order, with duplicates removed after their first occurrence; when no candidate paths
+    are attempted (for example no Rust crate root), it renders as `none`.
   - `<module>` is the logical Rust module path relative to the crate root joined with `::` (for
     example `features::billing::api`, or `inline` for an inline module).
   - `<a>` and `<b>` are the two colliding repository-relative POSIX file paths in ascending
-    lexicographic order.
+    lexicographic order; `<quoted-paths>` is the comma-space-separated list of double-quoted
+    repository-relative paths for three or more collisions in ascending lexicographic order.
+  - `<quoted-leaves>` is the comma-space-separated list of double-quoted Rust leaf
+    `specifier.name` values in source order (for example `"crate::a::X", "crate::b::Y"` for two
+    leaves).
 - Stable messages:
   - Unresolved repository-local import:
     `Unresolved repository-local import "<specifier>" in <importer> (tried <candidates>).`
   - Grouped Rust `use` with multiple unresolved leaves (one engine diagnostic for the statement):
-    `Unresolved repository-local imports in <importer>: "<leaf1>", "<leaf2>" (tried <candidates>).`
-    where leaves are in source order and `<candidates>` is the deduplicated union of attempted
-    candidates across those leaves in leaf source order then attempted order.
+    `Unresolved repository-local imports in <importer>: <quoted-leaves> (tried <candidates>).`
+    where `<candidates>` is the deduplicated union of attempted candidates across those leaves in
+    leaf source order then attempted order.
   - Unmatched repository-like prefix (only unmatched `@/` or `~/` non-relative specifiers):
     `Unmatched repository alias prefix in import "<specifier>" in <importer>; add [[imports.aliases]] to bantay.toml.`
   - Escape or invalid path (including leading `/`, drive prefixes, UNC/backslash paths, NUL, `..`
     escapes, and symlink escapes):
     `Import "<specifier>" in <importer> does not resolve inside the repository root.`
-  - Ambiguous Rust module layout (both `<a>` and `<b>` candidates exist, including inline-module
-    collisions):
+  - Unsupported import specifier (query/hash suffix):
+    `Unsupported import specifier "<specifier>" in <importer>: query/hash suffixes are not supported.`
+  - Ambiguous Rust module layout with exactly two colliding files (`<a>` and `<b>` sorted ascending):
     `Ambiguous Rust module "<module>" in <importer>: both <a> and <b> exist.`
+  - Ambiguous Rust module layout with three or more colliding files:
+    `Ambiguous Rust module "<module>" in <importer>: multiple candidates exist: <quoted-paths>.`
 - A grouped Rust `use` statement with one unresolved leaf uses the single-import unresolved message;
   with multiple unresolved leaves it uses the grouped-import message above. A resolved forbidden leaf
   can still produce a rule diagnostic independently.
@@ -394,26 +419,31 @@ Implementation tests should cover these cases (see
 [Dependency examples](https://github.com/karlrobeck/bantay/wiki/Examples-Dependencies) for
 executable examples):
 
-- **TypeScript/JavaScript:** relative extensionless resolution; `.js` -> `.ts`; `.jsx` -> `.tsx`,
-  `.ts`, `.d.ts`, `.jsx`, `.js`; `.d.ts` targets; `.mjs` -> `.mts`/`.d.mts`/`.mjs`; `.cjs` ->
-  `.cts`/`.d.cts`/`.cjs`; index fallback and directory-only `.`/`..`; explicit non-code file; alias
-  longest-prefix, one-pass, and slash-join behavior; alias escape diagnostic; unresolved local;
-  unmatched `@/` and `~/` prefix diagnostics; leading `/`, drive-prefix, UNC/backslash, and NUL
-  invalid-path diagnostics; external bare package/protocol; `export ... from`, `export * from`,
-  `export * as ns from`, and type-only edges; static import attributes remain edges; dynamic
-  `import()`, CommonJS `require()`, and TypeScript import-equals gaps.
+- **TypeScript/JavaScript:** relative extensionless resolution in TypeScript and JavaScript importers
+  (including `.d.ts` vs `.js` distinct orders); `.js` -> `.ts`; `.jsx` -> `.tsx`, `.ts`, `.d.ts`,
+  `.jsx`, `.js`; `.d.ts` targets; `.mjs` -> `.mts`/`.d.mts`/`.mjs`; `.cjs` -> `.cts`/`.d.cts`/`.cjs`;
+  index fallback and directory-only `.`/`..`; explicit non-code file; alias longest-prefix, one-pass,
+  slash-join (`prefix = "@"`, target `src`, `@/features` -> `src/features`), and non-escaping
+  directory-symlink behavior; alias escape diagnostic; query/hash unsupported-specifier diagnostic;
+  unresolved local; unmatched `@/` and `~/` prefix diagnostics; leading `/`, drive-prefix,
+  UNC/backslash, and NUL invalid-path diagnostics; external bare package/protocol; `export ... from`,
+  `export * from`, `export * as ns from`, and type-only edges; static import attributes remain edges;
+  dynamic `import()`, CommonJS `require()`, and TypeScript import-equals gaps.
 - **Rust:** `crate::` module files in both `foo.rs` and `foo/mod.rs` layouts; `self::` and `super::`;
   inline-module resolution (`crate::inline::f` resolves to the inline module's enclosing file);
-  grouped `use` with multiple resolved/violating leaves and with multiple unresolved leaves;
-  ambiguous `foo.rs` + `foo/mod.rs` and inline/file collisions; directory-form Cargo targets
+  duplicate inline module names in different crate roots remain isolated (workspace packages,
+  `lib.rs`+`main.rs`, multiple `tests/*.rs` roots); grouped `use` with multiple resolved/violating
+  leaves and with multiple unresolved leaves; ambiguous `foo.rs` + `foo/mod.rs`, inline/file
+  collisions, and three-or-more collision messages; directory-form Cargo targets
   (`src/bin/tool/main.rs`, `tests/tool/main.rs`, `examples/tool/main.rs`, `benches/tool/main.rs`) and
-  single-file targets; missing crate root; bare edition path gap; `pub use` edges and facade
-  limitation; external crate classification; symlink escape handling.
+  single-file targets; missing crate root for `crate::`, `self::`, and `super::`; bare edition path
+  gap; `pub use` edges and facade limitation; external crate classification; symlink escape handling.
 - **Policy and diagnostics:** `allow` after `forbid` suppression; multiple matching `forbid` clauses;
   message fallback to description and synthesized default; `level = "off"` still emits engine
   resolution diagnostics; deduplication across multiple rules; deterministic ordering across
-  files/statements/kind/rule/target/leaf; exact message assertions for all four resolution message
-  forms.
+  files/statements/kind/rule/target/leaf; exact message assertions for all resolution message forms
+  (single unresolved, grouped Rust unresolved, unmatched alias prefix, escape/invalid path,
+  unsupported query/hash specifier, two-file ambiguity, and multi-file ambiguity).
 
 ## Limitations and prior-art differences
 

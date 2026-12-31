@@ -201,9 +201,11 @@ for the complete dependency edge form matrix and gaps.
   yields leaf `name = "crate::x"`, alias `y`. `pub use` is still an `import_statement`; its
   visibility is not represented (documented gap).
 
-**Contextual field names.** Rust `if_expression.test` and `loop_statement.test` remain valid UAST
-field names because field positions accept contextual identifiers; `test` is not an active keyword
-and is only a contextual top-level declaration in `*.test.bantay` files.
+### Contextual field names
+
+Rust `if_expression.test` and `loop_statement.test` remain valid UAST field names because field
+positions accept contextual identifiers; `test` is not an active keyword and is only a contextual
+top-level declaration in `*.test.bantay` files.
 
 ### Types
 

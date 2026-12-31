@@ -75,7 +75,7 @@ elsewhere in the grammar.
 | `language` | Test entries | Fixture language for an inline single-file test case |
 | `test` | Test files; UAST fields | Contextual top-level test declaration keyword in `*.test.bantay`; also an existing UAST field name |
 | `forbid`, `allow` | Dependency clauses | Forbidden edge clauses and exemptions in a `dependencies` rule body |
-| `from`, `to` | Dependency clauses; test fixture entries (`from` only) | Importer/target path patterns in dependency clauses; external storage path in `file ... from ...` test entries |
+| `from`, `to` | Dependency clauses; test fixture entries (`from` only) | Importer/target path patterns in dependency clauses; external storage path in `file`/`support file ... from ...` test entries |
 | `support`, `source`, `output` | Test fixtures and assertions | Support-file entry, inline fixture content, and expected fixed output assertion |
 | `valid`, `invalid`, `parameterized`, `parameters`, `row`, `fixture` | Test files | Case kinds, row-wise parameterized case declaration, inline parameter block/row, and explicit `fixture.json` parameter source |
 | `diagnostic`, `diagnostics` | Test assertions | Explicit ordered diagnostic assertion entries or count-only diagnostic assertion |

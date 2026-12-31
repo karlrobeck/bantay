@@ -325,12 +325,15 @@ test no_console_log {
   explicit `fixture = p"fixture.json"`. Write `@@{name}` for a literal `@{name}` in parameterized
   templates. Target files for `files`/`layout` use exact `path`/`entries`; `path = null` asserts a
   repository-level layout diagnostic.
-- Tests run in a hermetic virtual repository. Supply `schema(...)` files and `$ref` targets as
-  virtual `support file` entries; repository `[[imports.aliases]]` entries load in test mode, while
+- Tests run in a hermetic virtual repository. Supply `schema(...)` files as virtual `support file`
+  entries (not target `file` entries); other `$ref` targets may be target or support files, and
+  target files are also evaluated. Repository `[[imports.aliases]]` entries load in test mode, while
   `[[schemas]]` whole-file mappings are not executed.
 - Test mode ignores repository `include`/`exclude`/Git-ignore selection, config `languages`, config
-  level overrides, and `off` gating; fixture languages drive language/profile validation and rule
-  metadata `level = "off"` runs as severity `"warn"`.
+  level overrides, and `off` gating. For `pattern` and `dependencies` cases, target fixture languages
+  are the effective test languages and must satisfy declared `languages` membership and profile
+  compatibility/detection; `files` and `layout` cases are language-agnostic. Rule metadata
+  `level = "off"` runs as severity `"warn"`.
 
 See [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing) and
 [Testing examples](https://github.com/karlrobeck/bantay/wiki/Examples-Testing).

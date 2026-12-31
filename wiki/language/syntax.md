@@ -446,9 +446,11 @@ concrete_path        ::= PATH_PATTERN ;
 - `PARAM` is the test-file token `@{name}`; exact `@{name}` placeholders may also appear inside
   `STRING`, `TEXT`, and `PATH_PATTERN` values in parameterized template fields. Write `@@{name}` for
   a literal `@{name}`. Expansion is single-pass after lexing/decoding and before fixture parsing,
-  path validation, or assertion matching. The template pass does not scan or substitute `language`,
-  `fixture` paths, names, row keys, or row values; `@{...}` text there is ordinary literal text
-  (concrete-path validation still applies). Parameterized templates must reference at least one
+  path validation, or assertion matching. The template pass scans only parameterized template
+  fields; in parameterized cases, placeholder syntax in `language`, `fixture` paths, names, row
+  keys, or row values is not substituted and is a validation error, while identifier/path fields
+  also fail their grammar or concrete-path validation. In non-parameterized cases `@` and braces in
+  fixture literals are ordinary text. Parameterized templates must reference at least one
   placeholder.
 - Every case runs in a hermetic in-memory virtual repository containing only declared target files,
   `support file` entries, and explicitly loaded external fixture files. `pattern` cases use `source`
@@ -494,12 +496,12 @@ above, is exhaustive for rule files in v0.1.0; the validator rejects:
 - with a non-empty effective language set: `jp"..."` in a non-data rule, `xp"..."` in a non-markup
   rule, or `schema(...)` outside a data-family rule;
 - `schema(...)` in a condition position or `register_diagnostic(...)` in a pattern position;
-- a `schema(...)` call missing `file`, with unknown arguments, an unsupported dialect, or a remote
-  schema reference; during normal rule load, a missing or invalid schema file or schema `$ref`
-  escaping the repository root is also a validation error. Under `bantay test`, schema file
-  existence/validity and `$ref` escape checks are deferred to each case's virtual repository and fail
-  as validation errors (exit 2); argument, dialect, and remote-reference checks still run at rule
-  load;
+- a `schema(...)` call missing `file`, with unknown arguments, an unsupported dialect, or invalid
+  schema path-pattern syntax; during normal rule load, a missing or invalid schema file, a remote
+  schema `$ref`, or a schema `$ref` escaping the repository root is also a validation error. Under
+  `bantay test`, schema file existence/validity, remote `$ref`, and `$ref` escape checks are deferred
+  to each case's virtual repository and fail as validation errors (exit 2); argument, dialect, and
+  schema path-pattern syntax checks still run at rule load;
 - `sequential` anywhere except the top-level pattern;
 - `span` in a file/layout rule, both `span` and `path` on one diagnostic call; layout rules cannot
   call `register_diagnostic` at all;
@@ -549,13 +551,19 @@ list is exhaustive together with the lexical rules in
 - fixture-field errors: missing/unknown/forbidden entries by rule kind, duplicate singleton entries
   or file paths, mixing `source` with target `file` entries, mixing target files across families,
   invalid/inconsistent `language` versus path extension, unknown target extensions, `files` candidate
-  paths not matching the rule selector, and missing/duplicate layout `entries`;
+  paths not matching the rule selector, missing/duplicate layout `entries`, and schema files
+  referenced by `schema(...)` declared as target `file` entries instead of `support file` entries;
 - parameterization errors: `parameterized` cases with both/neither `fixture` and `parameters` or
   duplicate `fixture`/`parameters` sources, non-parameterized cases with `fixture`/`parameters`,
   empty `parameters` blocks/rows, duplicate inline row names/keys, parameterized templates with no
   placeholders, invalid `fixture.json` version/keys/duplicate keys/row names/values/names,
-  unknown/missing/unreferenced placeholders, unreferenced defaults, invalid scalar coercion, and
-  unresolved/invalid span or count values;
+  unknown/missing/unreferenced placeholders, unreferenced defaults, placeholder syntax in prohibited
+  fields of parameterized cases, invalid scalar coercion, and unresolved/invalid span or count
+  values;
+- test-mode language/profile errors: pattern or dependency cases with an empty target-language set;
+  target fixture language outside declared `languages` (including `languages = []`); pattern
+  effective languages mixing families; profile-incompatible fixture languages or no target fixture
+  document detected as the rule's profile; dependency target fixture language not in the code family;
 - assertion errors: `valid` with `diagnostic`/`diagnostics`/`output`; `invalid` with neither
   assertion; both `diagnostics` and `diagnostic(...)`; `diagnostics = 0`; empty `diagnostic()` or
   duplicate/unknown arguments; wrong target fields for the rule kind; `fix_kind` outside
@@ -564,6 +572,7 @@ list is exhaustive together with the lexical rules in
   `path` naming a support file; `output` paths naming non-target or support files; `path = null`
   outside layout; non-concrete/duplicate output paths; and invalid enum values;
 - path and placement errors: concrete path constraints, path escapes or symlink escapes, missing,
-  unreadable, or non-UTF-8 fixture/storage/support/schema files, rule bodies in test files, test
-  declarations or test-only entries in rule files, and `*.test.bantay` files treated as rule files
-  by normal discovery.
+  unreadable, invalid, or non-UTF-8 fixture/storage/support/schema files, remote schema `$ref`s or
+  schema `$ref`s escaping the repository root, rule bodies in test files, test declarations or
+  test-only entries in rule files, and `*.test.bantay` files treated as rule files by normal
+  discovery.

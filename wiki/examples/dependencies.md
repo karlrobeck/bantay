@@ -155,6 +155,17 @@ test shared_no_feature_imports {
       start_column = 1
     ),
   },
+
+  invalid "unsupported query suffix" {
+    file p"src/shared/http/client.ts" = """import data from "./data.json?raw";""",
+    diagnostic(
+      message = "Unsupported import specifier \"./data.json?raw\" in src/shared/http/client.ts: query/hash suffixes are not supported.",
+      severity = "error",
+      path = p"src/shared/http/client.ts",
+      start_line = 1,
+      start_column = 1
+    ),
+  },
 }
 ```
 
@@ -187,18 +198,43 @@ test shared_no_feature_imports_rust {
     file p"src/shared/http/client.rs" = """use crate::inline::helper;""",
   },
 
+  invalid "file module layout" {
+    support file p"src/lib.rs" = """// crate root""",
+    file p"src/shared.rs" = """use crate::features;""",
+    file p"src/features.rs" = """pub fn feature() {}""",
+    diagnostic(
+      message = "Shared code must not import feature code.",
+      severity = "warn",
+      path = p"src/shared.rs",
+      start_line = 1,
+      start_column = 1
+    ),
+  },
+
   invalid "ambiguous Rust module layout" {
     support file p"src/lib.rs" = """// crate root""",
     file p"src/shared/http/client.rs" = """use crate::features::billing::api;""",
     file p"src/features/billing/api.rs" = """pub fn api() {}""",
     file p"src/features/billing/api/mod.rs" = """pub fn api_mod() {}""",
-    diagnostics = 1,
+    diagnostic(
+      message = "Ambiguous Rust module \"features::billing::api\" in src/shared/http/client.rs: both src/features/billing/api.rs and src/features/billing/api/mod.rs exist.",
+      severity = "error",
+      path = p"src/shared/http/client.rs",
+      start_line = 1,
+      start_column = 1
+    ),
   },
 
   invalid "unresolved repository-local Rust import" {
     support file p"src/lib.rs" = """// crate root""",
     file p"src/shared/http/client.rs" = """use crate::features::missing::Thing;""",
-    diagnostics = 1,
+    diagnostic(
+      message = "Unresolved repository-local import \"crate::features::missing::Thing\" in src/shared/http/client.rs (tried src/features/missing/Thing.rs, src/features/missing/Thing/mod.rs, src/features/missing.rs, src/features/missing/mod.rs, src/features.rs, src/features/mod.rs).",
+      severity = "error",
+      path = p"src/shared/http/client.rs",
+      start_line = 1,
+      start_column = 1
+    ),
   },
 }
 ```

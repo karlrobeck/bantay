@@ -193,10 +193,11 @@ Data and profile rules are tested in `*.test.bantay` files in an isolated virtua
   logical path extension determines the fixture language and participates in profile detection.
 - Profile-gated rules require at least one target fixture document detected as the rule's profile;
   otherwise the test case fails validation.
-- Rule-level `schema(file = p"...")` checks use the case virtual repository only. Schema existence
-  and validity validation is deferred from rule load to case expansion, so the schema file must be
-  declared as a virtual `support file` entry (not a target `file` entry) and is not evaluated as a
-  target document; missing or invalid schema files fail with exit 2.
+- Rule-level `schema(file = p"...")` checks use the case virtual repository only. Schema existence,
+  validity, remote `$ref`, and `$ref` escape validation is deferred from rule load to case expansion,
+  so the schema file must be declared as a virtual `support file` entry (not a target `file` entry)
+  and is not evaluated as a target document; missing or invalid schema files, remote schema
+  references, and escaping `$ref`s fail with exit 2.
 - `$ref` resolution uses the virtual repository; `resolve_refs` resolution errors and cycles are
   engine diagnostics included in the ordered observed test diagnostics.
 - `[[schemas]]` whole-file mappings in `bantay.toml` are **not executed** by `bantay test` in

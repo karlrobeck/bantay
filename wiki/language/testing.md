@@ -51,8 +51,8 @@ Parameterized templates use `@{name}` placeholders:
 
 - `name` matches `[A-Za-z_][A-Za-z0-9_]*` and is not an active or future-reserved keyword.
 - `PARAM` is the standalone `@{name}` token in test files. Inside `STRING`, `TEXT`, and
-  `PATH_PATTERN` tokens in parameterized cases, the template pass scans the decoded token value for
-  exact `@{name}` placeholders.
+  `PATH_PATTERN` tokens in parameterized template fields, the template pass scans the decoded token
+  value for exact `@{name}` placeholders.
 - In parameterized template fields, write `@@{name}` for a literal `@{name}`. Any `@{` that does
   not form a valid placeholder or `@@{name}` escape is a validation error.
 - In non-parameterized cases, `@` and braces are ordinary literal characters inside fixture text;
@@ -64,9 +64,13 @@ Parameterized templates use `@{name}` placeholders:
   `support file` logical/storage paths, `entries`, `output` texts and paths, `diagnostic(...)` fields
   (`message`, `severity`, `path`, `start_line`, `start_column`, `end_line`, `end_column`,
   `fix_kind`), and `diagnostics` count.
-- The template pass does not scan or substitute `language`, `fixture` paths, declaration/case
-  names, row names, row keys, or row values; any `@{...}` text there is ordinary literal text
-  (concrete-path validation still applies to path fields).
+- The template pass scans only parameterized template fields. In parameterized cases, placeholder
+  syntax (`@{name}`) in a prohibited field — `language`, `fixture` paths, declaration/case names, row
+  names, row keys, or row values — is not substituted and is a validation error ("placeholders in
+  forbidden fields"). Identifier fields (`language`, row keys) and concrete path fields (`fixture`)
+  also fail their grammar or concrete-path validation for such syntax. In non-parameterized cases,
+  template scanning is not active; `@` and braces inside `STRING`/`TEXT` literals are ordinary
+  literal characters, and standalone `PARAM` tokens are validation errors.
 
 ## Fixture source modes and virtual repository
 
@@ -84,9 +88,9 @@ are never visible to the tested rule.
   (not placeholder-expanded) and must be UTF-8; CRLF/CR is normalized to LF for virtual content and
   output comparison.
 - Rule-level `schema(file = p"...")` and `$ref` file resolution operate only on the case virtual
-  repository. Schema existence and validity checks for `schema(...)` are deferred from rule load
-  time to each test case; a missing or invalid schema or referenced virtual file in a case is a
-  validation error (exit 2).
+  repository. Schema existence, validity, remote `$ref`, and `$ref` escape checks for `schema(...)`
+  are deferred from rule load time to each test case; a missing or invalid schema, remote schema
+  reference, or referenced virtual file escaping the root in a case is a validation error (exit 2).
 - Schema files referenced by `schema(...)` must be declared as `support file` entries (not target
   `file` entries) so they are not evaluated as target documents. Other `$ref` target files may be
   target or support files; target files are also evaluated by the target rule.
@@ -330,19 +334,23 @@ validation errors. See the fixture matrix for per-rule-kind field restrictions.
   `languages`, config `[rules.<id>].level` overrides, and config-level `level = "off"` gating.
 - Config file syntax/keys are still validated, and `[[imports.aliases]]` entries from `bantay.toml`
   are loaded for dependency-rule tests. `[[schemas]]` whole-file mappings are not executed.
-- Test-mode language formula: for each case, let `F` be the set of target fixture languages inferred
+- Test-mode language rules apply only to `pattern` and `dependencies` cases. `files` and `layout`
+  rules are language-agnostic and skip fixture-language, family, and profile validation.
+- For a `pattern` or `dependencies` case, let `F` be the set of target fixture languages inferred
   from logical path extensions (or explicit `language` for an inline `source` case); support files
-  are excluded.
-  - If the rule declares `languages`, effective test languages are the declared languages (config
-    `languages` is ignored), and every language in `F` must belong to that set; otherwise the case
-    fails validation.
-  - If the rule omits `languages`, effective test languages are `F`; `F` must be non-empty and, for
-    `pattern` rules, belong to one family. Profile rules require `F` to be profile-compatible and at
-    least one target fixture document detected as the profile; otherwise the case fails validation.
-  - `dependencies` rules use their declared code-only `languages`, or all three code languages when
-    omitted; every language in `F` must be a code language.
-  - A rule declaring `languages = []` has an empty declared set; any target fixture language fails
-    the declared-set check, so test cases cannot execute for an empty declared set.
+  are excluded. `F` must be non-empty because a case requires target files.
+  - `F` is the effective test language set used for family, snippet, selector, profile, and
+    dependency-family validation; config `languages` is ignored.
+  - If the rule declares `languages`, every language in `F` must belong to that declared set;
+    otherwise the case fails validation. Declared `languages` is a membership constraint and does not
+    replace `F` as the effective test set. A rule declaring `languages = []` therefore rejects any
+    target fixture language by this check.
+  - For `pattern` rules, `F` must belong to one family. When the rule declares `profile`, every
+    language in `F` must be profile-compatible and at least one target fixture document must be
+    detected as that profile (per document for YAML streams); otherwise the case fails validation.
+    This profile requirement applies whether or not `languages` is declared.
+  - For `dependencies` rules, every language in `F` must be a code language (`rust`, `typescript`,
+    `javascript`); declared code-only `languages`, when present, is a membership constraint as above.
 - Rule metadata `level = "off"` runs tests with severity `"warn"`, since `"off"` is not a diagnostic
   severity. Other metadata levels and `register_diagnostic` severity overrides apply normally.
 
@@ -359,16 +367,22 @@ Test files, fixture files, and test mode reject:
 - Fixture fields: missing/unknown fields, invalid entry combinations by rule kind, duplicate
   singleton entries, duplicate file paths, mixing `source` with target `file` entries, mixing target
   files across families, invalid/inconsistent `language` versus path extension, unknown target
-  extensions, `files` candidate paths not matching the rule selector, and missing/duplicate layout
-  `entries`.
+  extensions, `files` candidate paths not matching the rule selector, missing/duplicate layout
+  `entries`, and schema files referenced by `schema(...)` declared as target `file` entries instead
+  of `support file` entries.
 - Parameterization: `parameterized` cases with both/neither `fixture` and `parameters` or duplicate
   `fixture`/`parameters` sources, non-parameterized cases with `fixture`/`parameters`, empty
   `parameters` blocks or rows, duplicate inline row names/keys, and parameterized templates with no
   placeholders.
 - `fixture.json`: invalid version, unknown keys, duplicate object keys, invalid/duplicate/empty row
   names, empty rows array, non-scalar/null/exponent values, and invalid parameter names.
-- Placeholders: unknown/missing/unreferenced placeholders, unreferenced defaults, invalid scalar
-  coercion, and unresolved/invalid span or count values.
+- Placeholders: unknown/missing/unreferenced placeholders, unreferenced defaults, placeholder syntax
+  in prohibited fields of parameterized cases (`language`, `fixture` paths, names, row keys, row
+  values), invalid scalar coercion, and unresolved/invalid span or count values.
+- Test-mode language/profile errors: pattern or dependency cases with an empty target-language set;
+  target fixture language outside declared `languages` (including `languages = []`); pattern effective
+  languages mixing families; profile-incompatible fixture languages or no target fixture document
+  detected as the rule's profile; dependency target fixture language not in the code family.
 - Assertions: `valid` with `diagnostic`/`diagnostics`/`output`; `invalid` with neither assertion; both
   `diagnostics` and `diagnostic(...)`; `diagnostics = 0`; empty `diagnostic()` or duplicate/unknown
   arguments; wrong target fields for the rule kind; `fix_kind` outside code-family pattern rules;
@@ -376,9 +390,10 @@ Test files, fixture files, and test mode reject:
   diagnostics missing `path` or naming a non-target file; diagnostic `path` naming a support file;
   `output` paths naming non-target or support files; `path = null` outside layout;
   non-concrete/duplicate output paths; and invalid enum values.
-- Paths: globs, captures, or alternations where concrete paths are required; invalid concrete paths;
-  fixture/storage/support/schema/referenced paths escaping the repository root; symlink escapes; and
-  missing, unreadable, or non-UTF-8 files.
+- Paths/schema content: globs, captures, or alternations where concrete paths are required; invalid
+  concrete paths; fixture/storage/support/schema/referenced paths escaping the repository root;
+  symlink escapes; missing, unreadable, invalid, or non-UTF-8 files; and remote schema `$ref`s or
+  schema `$ref`s escaping the repository root.
 - Placement: a rule body in a test file, test declarations or test-only entries in a rule file, and
   `*.test.bantay` treated as a rule file by normal discovery.
 
