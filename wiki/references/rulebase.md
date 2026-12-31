@@ -11,6 +11,10 @@ The **repository root** is the directory containing `bantay.toml`. All configura
 path patterns are resolved relative to that directory. When no `bantay.toml` exists, the root is the
 Git worktree root, or the current working directory outside a Git repository, and defaults apply.
 
+`bantay lint` locates `bantay.toml` by walking upward from the current working directory to the Git
+worktree root, checking only the current working directory outside a Git worktree; see
+[CLI](https://github.com/karlrobeck/bantay/wiki/Reference-CLI#configuration-discovery-and-repository-root).
+
 ## Schema
 
 ```toml
