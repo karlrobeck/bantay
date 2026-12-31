@@ -2,4 +2,5 @@
 
 pub mod cli;
 pub mod parser;
+pub mod path_pattern;
 pub mod tokenizer;
