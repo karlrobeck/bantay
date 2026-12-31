@@ -23,7 +23,8 @@ profiles/schema wiring live in
 - Line comments start with `//` and run to the end of the line. Block comments are `/* ... */` and
   do not nest. `///` is an ordinary line comment in the DSL (it has no doc-comment meaning).
 - Trailing commas are allowed in `[...]` lists, `{...}` item lists, argument lists, and after the
-  rule body.
+  rule body. A trailing comma is only accepted after at least one item; a lone `,` in an otherwise
+  empty list or block is a syntax error.
 
 ## Rule structure
 
@@ -35,8 +36,8 @@ rule_decl      ::= "rule" IDENT "{" (meta_entry ",")* rule_binding ","? "}" ;
 meta_entry     ::= "title" "=" STRING
                  | "description" "=" STRING
                  | "level" "=" STRING
-                 | "languages" "=" "[" (language_id ("," language_id)*)? ","? "]"
-                 | "tags" "=" "[" (STRING ("," STRING)*)? ","? "]"
+                 | "languages" "=" "[" (language_id ("," language_id)* ","?)? "]"
+                 | "tags" "=" "[" (STRING ("," STRING)* ","?)? "]"
                  | "profile" "=" profile_id
                  | "resolve_refs" "=" BOOL ;
 
@@ -102,13 +103,13 @@ primary        ::= "not" primary
                  | "within" primary
                  | "after" primary
                  | "before" primary
-                 | ( "and" | "or" ) "{" (pattern ("," pattern)*)? ","? "}"
+                 | ( "and" | "or" ) "{" (pattern ("," pattern)* ","?)? "}"
                  | ( "any" | "some" | "every" ) "{" pattern "}"
                  | "if" "(" condition ")" primary ("else" primary)?
                  | "bubble" ("(" METAVAR ("," METAVAR)* ")")? "{" pattern "}"
-                 | "sequential" "{" (pattern ("," pattern)*)? ","? "}"
+                 | "sequential" "{" (pattern ("," pattern)* ","?)? "}"
                  | "range" "(" named_args ")"
-                 | "program" "(" (field ("," field)*)? ","? ")"
+                 | "program" "(" (field ("," field)* ","?)? ")"
                  | node_pattern
                  | schema_pattern
                  | snippet
@@ -128,7 +129,7 @@ primary        ::= "not" primary
                  | list_pattern
                  | "(" pattern ")" ;
 
-node_pattern   ::= IDENT "(" (field ("," field)*)? ","? ")" ;
+node_pattern   ::= IDENT "(" (field ("," field)* ","?)? ")" ;
 field          ::= field_name "=" pattern ;
 field_name     ::= IDENT | KEYWORD ;
 
@@ -138,8 +139,8 @@ arg_name       ::= IDENT | KEYWORD ;
 
 snippet        ::= SNIPPET | LANGUAGE_SNIPPET ;
 regex_pattern  ::= REGEX ("(" (METAVAR ("," METAVAR)*)? ")")? ;
-list_pattern   ::= "[" (pattern ("," pattern)*)? ","? "]" ;
-list_literal   ::= "[" (value ("," value)*)? ","? "]" ;
+list_pattern   ::= "[" (pattern ("," pattern)* ","?)? "]" ;
+list_literal   ::= "[" (value ("," value)* ","?)? "]" ;
 
 value          ::= STRING | NUMBER | "-" NUMBER | BOOL | "null" | METAVAR
                  | PATH_PATTERN | list_literal
@@ -195,7 +196,7 @@ condition      ::= "!" condition
                  | METAVAR "=>" (snippet | METAVAR | ".")
                  | diagnostic_call ;
 
-diagnostic_call ::= "register_diagnostic" "(" (named_arg ("," named_arg)*)? ","? ")" ;
+diagnostic_call ::= "register_diagnostic" "(" (named_arg ("," named_arg)* ","?)? ")" ;
 ```
 
 - `$x <: pattern` matches the value bound to `$x` (or a value expression) against a pattern. String
@@ -392,7 +393,7 @@ Test files use `*.test.bantay` and are parsed only by `bantay test`. They contai
 ```ebnf
 test_file            ::= test_decl EOF ;
 
-test_decl            ::= "test" IDENT "{" (test_case ("," test_case)*)? ","? "}" ;
+test_decl            ::= "test" IDENT "{" (test_case ("," test_case)* ","?)? "}" ;
 
 test_case            ::= case_kind STRING "{" plain_items? "}"
                        | "parameterized" case_kind STRING "{" parameterized_items "}" ;
@@ -405,8 +406,8 @@ parameterized_member ::= parameter_source | plain_entry ;
 parameter_source     ::= "fixture" "=" concrete_path
                        | parameters_block ;
 
-parameters_block     ::= "parameters" "{" (parameter_row ("," parameter_row)*)? ","? "}" ;
-parameter_row        ::= "row" STRING "{" (IDENT "=" scalar_value ("," IDENT "=" scalar_value)*)? ","? "}" ;
+parameters_block     ::= "parameters" "{" (parameter_row ("," parameter_row)* ","?)? "}" ;
+parameter_row        ::= "row" STRING "{" (IDENT "=" scalar_value ("," IDENT "=" scalar_value)* ","?)? "}" ;
 scalar_value         ::= STRING | TEXT | NUMBER | "-" NUMBER | BOOL ;
 
 plain_entry          ::= "language" "=" language_id
@@ -416,11 +417,11 @@ plain_entry          ::= "language" "=" language_id
                        | "file" template_path "from" template_path
                        | "support" "file" template_path "=" template_text
                        | "support" "file" template_path "from" template_path
-                       | "entries" "=" "[" (template_path ("," template_path)*)? ","? "]"
+                       | "entries" "=" "[" (template_path ("," template_path)* ","?)? "]"
                        | "diagnostics" "=" template_int
                        | "diagnostic" "(" diagnostic_args ")"
                        | "output" "=" template_text
-                       | "output" "=" "[" (file_output ("," file_output)*)? ","? "]" ;
+                       | "output" "=" "[" (file_output ("," file_output)* ","?)? "]" ;
 
 file_output          ::= "file" template_path "=" template_text ;
 diagnostic_args      ::= diagnostic_arg ("," diagnostic_arg)* ","? ;
