@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- TOML configuration loading and validation for `bantay.toml`, including repository-root
+  discovery, defaults, typed configuration values, located errors, schema mappings, and import
+  aliases (#21).
 - UAST node model and UAST 0.2 catalogue, including code, extension, and document kinds, typed
   field access, catalogue-checked builders, child iteration, and registry lookups for validation
   and node patterns (#25).
