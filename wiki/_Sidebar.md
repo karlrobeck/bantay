@@ -1,5 +1,7 @@
 ### bantay wiki
 
+- [Home](Home)
+
 **Language**
 
 - [Overview](Language-Overview)
@@ -17,6 +19,7 @@
 - [UAST](Reference-UAST)
 - [Supported languages](Reference-Languages)
 - [Rulebase and configuration](Reference-Rulebase)
+- [External references](External-References)
 
 **Guides and examples**
 

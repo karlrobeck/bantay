@@ -23,6 +23,7 @@ The v0.1.0 language specification lives in the [bantay wiki](https://github.com/
   YAML, TOML, XML, HTML) and
   [profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles) (OpenAPI, JSON Schema,
   Compose, Kubernetes)
+- [External references](https://github.com/karlrobeck/bantay/wiki/External-References)
 
 ## Installation
 

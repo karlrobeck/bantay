@@ -43,7 +43,8 @@ languages = ["rust", "typescript", "javascript"]
 exclude = ["target/**", "node_modules/**", "dist/**", ".git/**"]
 ```
 
-`include` and `exclude` filter repository entries for both code and file rules. The repository root
+`include` and `exclude` filter repository entries for every rule kind (pattern, `files`, and
+`layout`) and for `[[schemas]]` mappings. The repository root
 is the directory containing `bantay.toml`; all `p"..."` paths are relative to it.
 
 ## 1. Require `AGENTS.md` at the root
@@ -175,7 +176,9 @@ rule no_log_files_in_src {
 ## Notes
 
 - All five rules live in one rulebase and share `bantay.toml`.
-- File and layout rules do not set `languages` and do not accept fixes (`fix_kind`, `=>`).
+- File and layout rules do not set `languages`, `profile`, or `resolve_refs` and do not accept
+  fixes (`fix_kind`, `=>`). Layout rules never call `register_diagnostic`; unmatched `require` items
+  report automatically.
 - To allow generated files under `src/`, add a narrower exclusion or adjust the path patterns;
   `exclude` applies to layout requirements too.
 - `layout require` patterns cannot contain captures; use captures only in `files` selectors and

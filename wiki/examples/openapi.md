@@ -19,7 +19,7 @@ rule openapi_operation_summary {
   level = "warn",
   profile = openapi,
   languages = [json, yaml],
-  pattern jp"$.paths.*[?(@property == 'get' || @property == 'post' || @property == 'put' || @property == 'patch' || @property == 'delete' || @property == 'options' || @property == 'head' || @property == 'trace')]" as $operation where {
+  pattern jp"$.paths.*[?(@property == 'get' || @property == 'post' || @property == 'put' || @property == 'patch' || @property == 'delete' || @property == 'options' || @property == 'head' || @property == 'trace' || @property == 'query')]" as $operation where {
     ! $operation <: jp"$.summary",
     register_diagnostic(span = $operation, message = "Add a summary to this operation.")
   }
@@ -42,8 +42,10 @@ paths:
 ```
 
 The `get` operation mapping is reported at its span. Adding `summary: List invoices` under `get`
-satisfies the rule. The rule runs only on documents detected as `openapi`; a plain YAML file with a
-`paths` key is not checked.
+satisfies the rule. The filter covers the standard HTTP methods plus OpenAPI 3.2 `query`; custom
+methods in OpenAPI 3.2 `additionalOperations` maps can be matched separately with
+`jp"$.paths.*.additionalOperations.*"`. The rule runs only on documents detected as `openapi`; a
+plain YAML file with a `paths` key is not checked.
 
 ## Require HTTPS server URLs
 
@@ -55,7 +57,7 @@ rule openapi_servers_require_https {
   level = "warn",
   profile = openapi,
   languages = [json, yaml],
-  pattern jp"$.servers[*].url" as $url where {
+  pattern jp"$..servers[*].url" as $url where {
     $url <: scalar(kind = "string", value = $value),
     $value <: not r"^https://.*",
     register_diagnostic(span = $url, message = "Use an https:// server URL.")
@@ -80,8 +82,8 @@ the regex and is allowed.
 
 ## Require lowercase path keys
 
-The `~` key extension returns property-name nodes instead of values, so `jp"$.paths.*~"` selects
-the path keys themselves:
+The JSONPath Plus `~` property-name selector returns key nodes instead of values, so
+`jp"$.paths.*~"` selects the path keys themselves:
 
 ```bantay
 // rules/openapi_lowercase_paths.bantay
@@ -124,9 +126,14 @@ rule openapi_parameters_require_schema {
 
 The recursive selector finds parameter arrays under paths and operations as well as entries under
 `components.parameters`; reference entries resolve first, so the rule checks the target parameter
-object. Raw UAST node patterns still see the `$ref` mapping if you want a rule about references
-themselves; for example, a node pattern can check that a mapping has a single entry whose key is
-`$ref`.
+object. Only a mapping with exactly one entry whose key is `$ref` and whose value is a string
+resolves; a `$ref` with sibling entries stays unresolved. Raw UAST node patterns still see the
+`$ref` mapping if you want a rule about references themselves; for example, a pattern can test that
+a mapping contains an entry with key `$ref`:
+
+```text
+mapping(entries = some { entry(key = scalar(value = "$ref"), value = scalar(kind = "string")) })
+```
 
 ## Validate against a vendored schema
 
@@ -141,9 +148,9 @@ rule openapi_schema_valid {
   profile = openapi,
   languages = [json, yaml],
   resolve_refs = true,
-  pattern jp"$" as $document where {
-    ! $document <: schema(file = p"schemas/openapi-3.1.schema.json"),
-    register_diagnostic(span = $document, message = "Document does not match the OpenAPI 3.1 schema.")
+  pattern jp"$" as $doc where {
+    ! $doc <: schema(file = p"schemas/openapi-3.1.schema.json"),
+    register_diagnostic(span = $doc, message = "Document does not match the OpenAPI 3.1 schema.")
   }
 }
 ```
@@ -160,6 +167,9 @@ dialect = "2020-12"
 level = "error"
 ```
 
-Schema files must be repository-local; bantay never fetches remote schemas. OpenAPI 3.0 documents
-use a different schema dialect; vendor the matching 3.0 schema file and, if needed, a separate
-`[[schemas]]` entry.
+Schema files must be repository-local; bantay never fetches remote schemas. The official OpenAPI
+3.0 meta-schema is JSON Schema draft-04, which bantay supports with `dialect = "draft-04"`; vendor it
+for a separate 3.0 `[[schemas]]` entry (OpenAPI 3.0 Schema Objects use the older Wright Draft 00
+subset and are not identical to plain draft-04 validation). For OpenAPI 3.1/3.2, the `schema/`
+iterations validate structure only; `schema-base/` validates Schema Objects but contains remote
+`$ref`s, so bundle it and rewrite those refs to repository-local relative files before use.

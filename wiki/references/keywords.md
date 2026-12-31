@@ -5,16 +5,22 @@ identifiers that are **not** reserved, and words reserved for future syntax. Tok
 in [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens); the grammar is in
 [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax).
 
-Keywords are case-sensitive and cannot be used as identifiers (including rule IDs, metadata keys,
-field names, named arguments, and capture names). Contextual identifiers can be used as identifiers
-elsewhere but have special meaning in specific positions; avoid using them as rule IDs.
+Keywords are case-sensitive. Active keywords and words reserved for future use are reserved for
+user-defined identifiers: rule IDs, path capture names, and user-defined metavariable names cannot
+be active or future-reserved keywords. **UAST field names and built-in named-argument keys are
+contextual identifiers**, not user-defined identifiers: both keyword spellings (`pattern`, and so
+on) and ordinary contextual identifiers (`entries`, `raw`, `language`, `test`, `file`, and so on)
+are accepted in those positions. The words `file`, `entries`, `raw`, `language`, and `test` were removed
+from the reserved-for-future list: they are contextual identifiers, not reserved keywords, and may
+also be used elsewhere as ordinary identifiers, though using them as user identifiers is
+discouraged.
 
 ## Active keywords (28)
 
 | Keyword | Category | Form | Meaning |
 | --- | --- | --- | --- |
 | `rule` | Declaration | `rule <id> { ... }` | Starts the single rule declaration in a `.bantay` file |
-| `pattern` | Rule body | `pattern <pattern>` | Declares a pattern rule body (code, data, or markup family) |
+| `pattern` | Rule body | `pattern <pattern>` | Declares a pattern rule body (code, data, or markup family); also contextual as a UAST field name |
 | `files` | Rule body | `files p"..." where { ... }` | Declares a per-file repository convention rule |
 | `layout` | Rule body | `layout { ... }` | Declares repository-level existence requirements |
 | `require` | Layout item | `require p"..." (message = "...")?` | Requires at least one repository entry matching the path pattern |
@@ -37,7 +43,7 @@ elsewhere but have special meaning in specific positions; avoid using them as ru
 | `sequential` | Top-level pattern | `sequential { p1, p2, ... }` | Applies patterns to the file in order; valid only as the top-level pattern |
 | `range` | Pattern | `range(start_line = ..., end_line = ..., start_column = ..., end_column = ...)` | Matches nodes intersecting a 1-based line/column range |
 | `limit` | Postfix modifier | `<pattern> limit <int>` | Caps matches of the preceding pattern to the first N matches per file |
-| `program` | Root pattern | `program(...)` | Matches the file's root UAST node; same node as `$program` |
+| `program` | Root pattern | `program(...)` | Matches the file's root UAST node; same node as `$program`; also the name of the code root UAST kind |
 | `true` | Literal | `true` | Boolean true value |
 | `false` | Literal | `false` | Boolean false value |
 | `null` | Literal | `null` | Null value; matches the null literal in patterns |
@@ -54,17 +60,17 @@ elsewhere in the grammar.
 | `level` | Rule metadata | Rule default level (`"error"`, `"warn"`, `"info"`, `"hint"`, `"off"`) |
 | `languages` | Rule metadata | Target languages of a pattern rule (all effective languages must be one family) |
 | `tags` | Rule metadata | Labels for organizing rules |
-| `span` | `register_diagnostic` argument | UAST node targeted by a code-rule diagnostic |
+| `span` | `register_diagnostic` argument | UAST node targeted by a code, data, or markup pattern-rule diagnostic |
 | `path` | `register_diagnostic` argument | Repository path targeted by a file-rule diagnostic |
 | `message` | `register_diagnostic` argument; `require` item | Diagnostic text for the finding or requirement |
 | `severity` | `register_diagnostic` argument | Per-diagnostic override: `"hint"`, `"info"`, `"warn"`, `"error"` |
 | `fix_kind` | `register_diagnostic` argument | Fix safety: `"safe"` or `"unsafe"` (code-family rules only) |
 | `start_line`, `end_line` | `range` arguments | 1-based inclusive line bounds |
 | `start_column`, `end_column` | `range` arguments | 1-based inclusive column bounds |
-| `register_diagnostic` | Built-in call | Reports a diagnostic from a `where` block |
-| `schema` | Built-in pattern | JSON Schema predicate `schema(file = p"...", dialect = ...)` in data-family rules |
-| `file` | `schema` argument | Repository-relative JSON Schema file path (path pattern) |
-| `dialect` | `schema` argument | JSON Schema dialect: `"2020-12"` or `"draft-07"` |
+| `register_diagnostic` | Built-in condition | Reports a diagnostic from a `where` block; invalid in pattern positions |
+| `schema` | Built-in pattern | JSON Schema predicate `schema(file = p"...", dialect = ...)` in data-family rules; invalid as a bare condition |
+| `file` | `schema` argument | Repository-relative JSON Schema file path (path pattern); contextual identifier accepted as an argument key |
+| `dialect` | `schema` argument | JSON Schema dialect: `"2020-12"`, `"draft-07"`, or `"draft-04"` |
 | `profile` | Rule metadata | Profile ID: `openapi`, `json_schema`, `compose`, or `kubernetes` (data-family rules only) |
 | `resolve_refs` | Rule metadata | Boolean; resolves `$ref` mappings in the selector data view (data-family rules only; default `false`) |
 | `rust`, `typescript`, `javascript` | Code language IDs | Code language identifiers in `languages`, language-tagged snippets, and path conventions |
@@ -72,13 +78,16 @@ elsewhere in the grammar.
 | `openapi`, `json_schema`, `compose`, `kubernetes` | Profile IDs | Values accepted by `profile` metadata |
 
 Enum values are strings, not keywords: `"error"`, `"warn"`, `"info"`, `"hint"`, `"off"`, `"safe"`,
-`"unsafe"`, `"2020-12"`, `"draft-07"`.
+`"unsafe"`, `"2020-12"`, `"draft-07"`, `"draft-04"`.
 
-Predefined metavariables are not keywords: `$program` (code root node), `$document` (document root
-node), and `$filename` (current repository-relative path). `$bantay_*` metavariable names are
-reserved. UAST node kinds and field names are ordinary identifiers documented in
-[UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST); they are not keywords and do not
-collide with the reserved words above.
+Predefined metavariables are not keywords or user-defined identifiers: `$program` (code root node),
+`$document` (document root node), and `$filename` (current repository-relative path). `$bantay_*`
+metavariable names are reserved. UAST node kinds and field names are documented in
+[UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST). Some field names are ordinary
+contextual identifiers removed from the reserved list (`entries`, `raw`, `language`, `test`), and
+some accept keyword spellings (`pattern`); both are valid because field names are contextual.
+`program` is both an active keyword and a UAST node kind; `document` is a UAST node kind, not a
+keyword.
 
 ## Reserved for future use
 
@@ -87,12 +96,9 @@ lets future versions add syntax without breaking existing rule files.
 
 | Keyword | Reserved for |
 | --- | --- |
-| `language` | Single-language declaration syntax |
 | `engine` | Engine/version declarations |
-| `file` | File-pattern syntax distinct from `files` |
 | `exists` | Path existence predicate |
 | `tree` | Repository tree queries |
-| `entries` | Directory entry iteration |
 | `includes` | File inclusion conditions |
 | `macro` | Named pattern macros |
 | `predicate` | Predicate definitions |
@@ -104,11 +110,9 @@ lets future versions add syntax without breaking existing rule files.
 | `match` | Value pattern matching |
 | `with` | Grouped arguments/clauses |
 | `rewrite` | Named rewrites |
-| `test` | Inline rule tests |
 | `accumulate` | Accumulating metavariables |
 | `multifile` | Cross-file patterns |
 | `orelse` | Fallback conditions |
-| `raw` | Raw snippets without validity checks |
 | `fix` | Fix declarations |
 | `suggest` | Suggestion-only diagnostics |
 | `create` | File creation fixes |
@@ -125,10 +129,20 @@ lets future versions add syntax without breaking existing rule files.
 
 - Keywords are matched case-sensitively: `Rule`, `WHERE`, and `Pattern` are identifiers, not
   keywords.
-- Reserved active and future keywords cannot appear as identifiers anywhere.
+- Active and future-reserved keywords cannot be used as rule IDs, path capture names, or
+  user-defined metavariable names. The predefined `$program`, `$document`, and `$filename`
+  metavariables are exempt; `$program` is valid even though `program` is an active keyword. Keywords
+  are accepted as UAST field names and built-in named-argument keys, where they are contextual
+  identifiers. Contextual-only identifiers (`file`, `entries`, `raw`, `language`, `test`) are not
+  reserved keywords and remain usable as ordinary identifiers, though using them as user identifiers
+  is discouraged.
 - Rule IDs use snake_case and should match the file name without the `.bantay` extension.
-- UAST node kinds, field names, capture names, and language IDs are identifiers, not keywords; see
+- UAST node kinds, field names, capture names, language IDs, and profile IDs are generally
+  identifiers rather than keywords, with two exceptions: `program` is both an active keyword and the
+  code-root UAST kind/root pattern, and field names and named-argument keys accept keyword spellings
+  because those positions are contextual. Capture names and user-defined metavariable names follow
+  the reserved-keyword restriction above (see
   [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) and
-  [File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions).
+  [File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions)).
 - New keywords require a specification update here and in
   [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens) before implementation.

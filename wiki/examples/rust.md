@@ -2,7 +2,7 @@
 
 These examples target `languages = [rust]`. Diagnostics are reported on the matched UAST node's
 span; no fixes are attached (diagnostic-only examples). See
-[Rust mapping](https://github.com/karlrobeck/bantay/wiki/Reference-Languages#rust-mapping) for the
+[Rust mapping](https://github.com/karlrobeck/bantay/wiki/Reference-Languages#syntax-to-uast-matrix-rust-typescript-javascript) for the
 node kinds used here.
 
 ## Ban `dbg!` macros

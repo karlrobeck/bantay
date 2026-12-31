@@ -40,7 +40,7 @@ Source files map to flat wiki page names (the wiki has a flat page namespace):
 
 | Source in `wiki/` | Wiki page |
 | ----------------- | --------- |
-| `Home.md`, `_Sidebar.md`, `_Footer.md` | same names |
+| `Home.md`, `_Sidebar.md`, `_Footer.md`, `External-References.md` | same names |
 | `language/<name>.md` | `Language-<Title>.md` |
 | `references/<name>.md` | `Reference-<Title>.md` |
 | `guides/<name>.md` | `Guide-<Title>.md` |
@@ -49,18 +49,22 @@ Source files map to flat wiki page names (the wiki has a flat page namespace):
 - Page bodies link to other pages with full wiki URLs
   (`https://github.com/karlrobeck/bantay/wiki/Reference-Tokens`) so links work both in the
   repository view and on the wiki. `_Sidebar.md` uses flat page names.
-- Keep `wiki/references/tokens.md` and `wiki/references/keywords.md` in sync with
-  `wiki/language/syntax.md`, `wiki/language/file-conventions.md`,
+- Keep `wiki/Home.md`, `wiki/references/tokens.md`, and `wiki/references/keywords.md` in sync with
+  `wiki/language/overview.md`, `wiki/language/syntax.md`, `wiki/language/patterns.md`,
+  `wiki/language/rules.md`, `wiki/language/file-conventions.md`,
   `wiki/language/document-formats.md`, `wiki/language/profiles.md`,
-  `wiki/references/languages.md`, and `wiki/references/uast.md` whenever the language changes.
+  `wiki/references/languages.md`, `wiki/references/rulebase.md`, and `wiki/references/uast.md`
+  whenever the language changes. Update `wiki/_Sidebar.md` whenever a page is added or removed. Keep
+  `wiki/External-References.md` current when adding external sources, and update the guides/examples
+  when their snippets describe the changed contract.
 
 Publishing requires the wiki repository to exist. GitHub creates `bantay.wiki.git` only after the
 first page is saved in the repository's Wiki tab; this is a one-time manual step. After that:
 
 1. Clone `https://github.com/karlrobeck/bantay.wiki.git` into a temporary directory outside the
    workspace.
-2. Copy `Home.md`, `_Sidebar.md`, and `_Footer.md` unchanged, then copy each remaining source file
-   under its flat wiki page name from the table above.
+2. Copy `Home.md`, `_Sidebar.md`, `_Footer.md`, and `External-References.md` unchanged, then copy
+   each remaining source file under its flat wiki page name from the table above.
 3. Commit and push to the wiki's default branch (typically `master`). Never force-push; wiki edits
    made through the browser are overwritten only by normal history merges.
 4. Verify each page URL returns 200 and that `_Sidebar.md` links resolve.

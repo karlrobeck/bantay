@@ -71,8 +71,22 @@ services:
     image: nginx:1.27
 ```
 
-Raw node patterns still see the `<<` entry and the `alias(name = "defaults")` value. A rule that
-forbids merge keys can match `mapping(entries = some { entry(key = scalar(value = "<<")) })`.
+Raw node patterns still see the `<<` entry and the `alias(name = "defaults")` value, but a top-level
+node pattern matches only the document subject. Select the service first, then inspect its raw
+mapping:
+
+```bantay
+rule compose_no_merge_keys {
+  level = "warn",
+  description = "Compose services must not use YAML merge keys.",
+  profile = compose,
+  languages = [yaml],
+  pattern jp"$.services.*" as $service where {
+    $service <: mapping(entries = some { entry(key = scalar(value = "<<")) }),
+    register_diagnostic(span = $service, message = "Remove YAML merge keys from services.")
+  }
+}
+```
 
 ## Kubernetes: containers declare resource limits
 
@@ -146,10 +160,10 @@ rule kubernetes_deployments_require_app_label {
   level = "warn",
   profile = kubernetes,
   languages = [yaml, json],
-  pattern jp"$" as $document where {
-    $document <: mapping(entries = some { entry(key = scalar(value = "kind"), value = scalar(value = "Deployment")) }),
-    ! $document <: jp"$.metadata.labels.app",
-    register_diagnostic(span = $document, message = "Add metadata.labels.app to this Deployment.")
+  pattern jp"$" as $doc where {
+    $doc <: mapping(entries = some { entry(key = scalar(value = "kind"), value = scalar(value = "Deployment")) }),
+    ! $doc <: jp"$.metadata.labels.app",
+    register_diagnostic(span = $doc, message = "Add metadata.labels.app to this Deployment.")
   }
 }
 ```
@@ -170,15 +184,17 @@ rule kubernetes_deployment_schema {
   level = "error",
   profile = kubernetes,
   languages = [yaml, json],
-  pattern jp"$" as $document where {
-    $document <: mapping(entries = some { entry(key = scalar(value = "kind"), value = scalar(value = "Deployment")) }),
-    ! $document <: schema(file = p"schemas/kubernetes/deployment.schema.json"),
-    register_diagnostic(span = $document, message = "Deployment does not match the vendored schema.")
+  pattern jp"$" as $doc where {
+    $doc <: mapping(entries = some { entry(key = scalar(value = "kind"), value = scalar(value = "Deployment")) }),
+    ! $doc <: schema(file = p"schemas/kubernetes/deployment.schema.json"),
+    register_diagnostic(span = $doc, message = "Deployment does not match the vendored schema.")
   }
 }
 ```
 
-Because a multi-document YAML file has no single schema for the whole file, prefer per-kind
-`schema(...)` rules like this one over `[[schemas]]` entries for Kubernetes. For single-document
-config files (TOML/JSON/YAML), `[[schemas]]` in `bantay.toml` reports one diagnostic per violation.
-Kubernetes admission controllers and server-side validation remain outside schema validation.
+A `[[schemas]]` entry applies one schema to every document in a matching file (each document in a
+YAML multi-document file is validated separately against that same schema), so mixed-kind Kubernetes
+streams cannot switch schemas per document with one entry. Prefer per-kind `schema(...)` rules like
+this one for Kubernetes. For single-kind documents and TOML/JSON/YAML config files, `[[schemas]]` in
+`bantay.toml` reports one diagnostic per violation. Kubernetes admission controllers and server-side
+validation remain outside schema validation.
