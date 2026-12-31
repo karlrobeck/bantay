@@ -23,8 +23,8 @@ the reserved word list. The grammar that consumes these tokens is in
 
 | Token | Lexeme | Notes |
 | --- | --- | --- |
-| `IDENT` | `[A-Za-z_][A-Za-z0-9_]*` | Rule IDs, metadata keys, named arguments, UAST kinds and fields, language IDs, keywords before keyword recognition |
-| Keywords | `IDENT` matching a reserved word | There are 28 active keywords and a reserved-for-future list; see [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords) |
+| `IDENT` | `[A-Za-z_][A-Za-z0-9_]*` | Rule IDs, metadata keys, named arguments, UAST kinds and fields, language IDs, keywords before keyword recognition; field names and named-argument keys accept keyword spellings as contextual identifiers |
+| `KEYWORD` | `IDENT` matching a reserved word | There are 28 active keywords and a reserved-for-future list; accepted as field names and named-argument keys in contextual positions; see [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords) |
 
 Identifiers are ASCII in v0.1.0. Hyphens are not valid in identifiers (the rule ID
 convention is snake_case). Language IDs (`rust`, `typescript`, `javascript` for code; `json`,
@@ -36,7 +36,7 @@ identifiers in `profile` metadata.
 
 | Token | Lexeme | Notes |
 | --- | --- | --- |
-| `METAVAR` | `$` followed by `[A-Za-z_][A-Za-z0-9_]*`, or `${` `name` `}` where `name` matches `[A-Za-z_][A-Za-z0-9_]*` and is not `_` | `$message`, `${name}Class`; binds or references a capture |
+| `METAVAR` | `$` followed by a name matching `[A-Za-z_][A-Za-z0-9_]*` and not `_`, or `${` `name` `}` where `name` matches `[A-Za-z_][A-Za-z0-9_]*` and is not `_` | `$message`, `${name}Class`; binds or references a capture |
 | `ANON_METAVAR` | `$_` | Anonymous capture; matches without binding |
 | `SPREAD_METAVAR` | `$...` | Spread capture; zero or more nodes where a list is accepted |
 
@@ -72,7 +72,7 @@ Any other escape sequence is a lexical error, as is an unescaped newline inside 
 
 | Token | Lexeme | Notes |
 | --- | --- | --- |
-| `SNIPPET` | `` `...` `` | Target-language code; may span multiple lines; allowed only in code-family rules when the rule's effective language set has exactly one code language |
+| `SNIPPET` | `` `...` `` | Target-language code; may span multiple lines; allowed only in code-family rules when the rule's effective language set is non-empty and has exactly one code language |
 | `LANGUAGE_SNIPPET` | `rust"..."`, `typescript"..."`, or `javascript"..."` (no whitespace between the language ID and `"`) | Target-language code tagged with its language; single-line; valid in multi-language rules and anywhere a snippet is accepted |
 
 Inside a backtick snippet:
@@ -90,8 +90,10 @@ Inside a language-tagged snippet:
 - Unescaped `$name`, `${name}`, `$_`, and `$...` are metavariable placeholders.
 - Raw newlines are not allowed.
 
-A snippet whose language tag is not one of the rule's effective languages is a validation error.
-Both snippet forms are lowered to the [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST).
+When the rule's effective language set is non-empty, a snippet whose language tag is not one of those
+effective languages is a validation error. (An empty effective set skips the rule; see
+[Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax).) Both snippet forms are lowered
+to the [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST).
 
 ### Regular expressions
 
@@ -131,9 +133,10 @@ Both snippet forms are lowered to the [UAST](https://github.com/karlrobeck/banta
 - Both literals are single-line. The only escape recognized by the lexer is `\"`, denoting a
   literal quote character; any other backslash is copied together with the following character
   unchanged.
-- The body is passed to the selector engine verbatim: RFC 9535 JSONPath plus the documented key
-  extensions for `jp"..."` (see [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats)),
-  and an XPath 1.0 subset for `xp"..."`.
+- The body is passed to the selector engine verbatim: RFC 9535 JSONPath plus the documented
+  JSONPath Plus subset (`~`, `@property` with bantay alias `@key`, `@path`) for `jp"..."` (see
+  [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats)), and an
+  XPath 1.0 subset for `xp"..."`.
 - Prefer single-quoted strings inside selector bodies (for example
   `jp"$.paths.*[?(@property == 'get')]"`) so double quotes do not need escaping.
 - Selector bodies are not DSL code: keywords, comments, metavariables, and `p"..."`/`r"..."` rules
@@ -159,8 +162,8 @@ not recognized. A decimal requires digits on both sides of `.`.
 | --- | --- |
 | `(` `)` | Grouping, node patterns, built-in calls, parameter lists, `range(...)` |
 | `{` `}` | Rule body, `where` block, `layout` block, combinator blocks, snippet/path bodies |
-| `[` `]` | List literals (`languages`, `tags`, values), list indexing |
-| `,` | Separator in rule metadata, argument lists, list literals, combinator items, condition blocks, layout items; trailing comma allowed |
+| `[` `]` | List literals (`languages`, `tags`, values), pattern-position lists, list indexing |
+| `,` | Separator in rule metadata, argument lists, value and pattern lists, combinator items, condition blocks, layout items; trailing comma allowed |
 | `.` | Empty pattern/deletion marker on the right of a rewrite (`=> .`) |
 
 ## Operators

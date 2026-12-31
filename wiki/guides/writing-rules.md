@@ -126,8 +126,8 @@ rule short_function_names {
 }
 ```
 
-For fixes in a multi-language rule, write one language arm per target language and tag both the
-snippet and the replacement (see
+For fixes in a multi-language rule, write one language arm per target language and tag the snippet
+and any backtick replacement (see
 [Rules](https://github.com/karlrobeck/bantay/wiki/Language-Rules#multi-language-code-rules)).
 
 ## 6. Add repository conventions
@@ -245,13 +245,14 @@ and [Data and markup](https://github.com/karlrobeck/bantay/wiki/Examples-Data-Ma
 
 - Rule ID is snake_case, matches the file name, and is unique in the rulebase.
 - Exactly one rule body (`pattern`, `files`, or `layout`).
-- A pattern rule targets one family (code, data, or markup); `languages` is set when the target is
-  narrower than the configured languages, and bare backtick snippets are used only when the
-  effective language set has one code language.
+- A pattern rule's non-empty effective languages target one family (code, data, or markup);
+  `languages` is set when the target is narrower than the configured languages, and bare backtick
+  snippets are used only when the effective language set is non-empty and has one code language.
 - At least one `register_diagnostic` call exists in pattern and file rules, with `span` for
   code/data/markup rules and `path` for file rules.
 - Fixes appear only in code-family rules, use `fix_kind` when the default `unsafe` is not intended,
-  and tag replacements in multi-language rules.
+  and in multi-language rules use language-tagged replacements (or a metavariable bound to
+  snippet/text, or `.` delete), never a bare backtick replacement.
 - Document rules use selectors (`jp"..."`/`xp"..."`) and/or document UAST node patterns with span
   diagnostics, set `profile` only on data rules, and wire schemas with `schema(...)` or
   `[[schemas]]`; layout rules have at least one `require`.

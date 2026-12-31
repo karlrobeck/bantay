@@ -109,14 +109,18 @@ report one diagnostic per violation. They are independent of bundled profiles; s
 | File and layout rules | Not filtered by `languages`; `languages`, `profile`, and `resolve_refs` metadata are validation errors; `include`/`exclude` apply |
 | Fix safety | `fix_kind` argument of `register_diagnostic`, then `"unsafe"`; fixes are code-family only |
 
-- If a pattern rule's effective languages have no language in common with config `languages`, the
-  rule is skipped. This is not an error.
-- Mixed language families in a rule's effective languages are a validation error.
-- `level = "off"` (in config or rule metadata) disables the rule; disabled rules still must pass
-  validation.
-- Bare backtick snippets are valid only when the rule's effective language set has exactly one code
-  language and no profile. Snippets are invalid in data and markup rules.
-- A language-tagged snippet must name a language in the rule's effective language set.
+- If a pattern rule's effective language set is empty, the rule is skipped. This is not an error.
+  Structural and metadata validation still run, but family-specific and snippet-language checks apply
+  only when the effective language set is non-empty.
+- When the effective language set is non-empty, mixed language families in it are a validation
+  error.
+- `level = "off"` (in config or rule metadata) disables the rule; disabled rules still undergo
+  structural/metadata validation and any family/snippet checks that apply to their effective
+  language set.
+- Bare backtick snippets are valid only when the rule's effective language set is non-empty and has
+  exactly one code language. Snippets are invalid in data and markup rules.
+- When the effective language set is non-empty, a language-tagged snippet must name a language in
+  the effective language set.
 
 ## Rule metadata reference
 

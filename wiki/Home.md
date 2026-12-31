@@ -47,8 +47,8 @@ bantay has three rule families that share one `.bantay` file format and one rule
 - **Code representation:** UAST 0.2 — Code UAST plus the Document UAST for data and markup.
 - **Rule bodies:** `pattern` (code, data, or markup depending on its language family), `files`
   (per-file convention rule), and `layout` (repository-level requirement).
-- **Selectors:** `jp"..."` (RFC 9535 JSONPath plus `~`, `@property`/`@key`, `@path`) for data;
-  `xp"..."` (XPath 1.0 subset) for markup.
+- **Selectors:** `jp"..."` (RFC 9535 JSONPath plus the JSONPath Plus subset `~`, `@property`
+  with bantay alias `@key`, `@path`) for data; `xp"..."` (XPath 1.0 subset) for markup.
 - **Profiles:** `openapi` (3.0/3.1/3.2), `json_schema`, `compose`, `kubernetes` — detection and
   gating only; no bundled schemas or rulesets.
 - **Schema validation:** repository-local JSON Schemas via `schema(file = p"...")` or

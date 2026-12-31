@@ -16,7 +16,8 @@ supported language matches. Snippets are valid only in code-family rules; data a
 selectors and node patterns instead.
 
 - **Backtick snippets** use `` `...` `` and may span lines. They are parsed in the rule's language
-  and are allowed only when the rule's effective language set has exactly one code language.
+  and are allowed only when the rule's effective language set is non-empty and has exactly one code
+  language.
   Inside a snippet, `\``, `\$`, and `\\` escape a backtick, a dollar sign, and a backslash; all other
   backslashes are passed through verbatim.
 - **Language-tagged snippets** use a code language identifier immediately followed by a
@@ -170,8 +171,8 @@ the top-level pattern, a node field value, or the right-hand side of `<:`.
 
 | Selector | Family | Dialect |
 | --- | --- | --- |
-| `jp"..."` | data (`json`, `yaml`, `toml`) | RFC 9535 JSONPath plus bantay key extensions (`~`, `@property`/`@key`, `@path`) |
-| `xp"..."` | markup (`xml`, `html`) | XPath 1.0 subset with document-root namespace resolution |
+| `jp"..."` | data (`json`, `yaml`, `toml`) | RFC 9535 JSONPath plus the JSONPath Plus subset `~`, `@property` (bantay alias `@key`), and `@path` |
+| `xp"..."` | markup (`xml`, `html`) | XPath 1.0 subset with XML document-root namespace resolution |
 
 - **Subject.** At top level the selector subject is the document subject: each YAML document root
   value (or the single root value for JSON/TOML) for data, and the `document` node for markup.
@@ -180,20 +181,26 @@ the top-level pattern, a node field value, or the right-hand side of `<:`.
 - **Matches.** A selector matches each selected UAST node in document order; `as $x` binds each
   selected node in turn. A selector that selects nothing does not match. To report a missing member,
   bind the parent and negate a relative selector: `! $parent <: jp"$.summary"`.
-- **Spans.** Selector results are backing raw UAST nodes with spans, so
-  `register_diagnostic(span = $node, ...)` works. JSONPath `~` returns scalar key nodes whose span
-  covers the property name; XPath attribute results are `attribute` nodes with spans. Node patterns
-  and conditions on a selector-bound value inspect its raw fields (aliases, `<<`, duplicate entries,
-  and `$ref` mappings remain visible; a resolved alias/merge/`$ref` value binds the raw target node).
+- **Spans.** Selector results are UAST nodes with spans, so
+  `register_diagnostic(span = $node, ...)` works: backed raw UAST nodes where present, or
+  synthesized TOML normalization nodes (intermediate dotted-key mappings and array-of-tables
+  sequence wrappers) with spans covering the contributing raw source. JSONPath `~` returns key nodes
+  (scalar key nodes, or `unknown` for complex YAML keys) whose span covers the key; XPath attribute
+  results are `attribute` nodes with spans. Node patterns and conditions on a raw-backed
+  selector-bound value inspect its raw fields (aliases, `<<`, duplicate entries, and `$ref`
+  mappings remain visible; a resolved alias/merge/`$ref` value binds the target's raw backing node,
+  or a synthesized TOML node when the target is synthesized); on a synthesized node they inspect
+  synthesized data-view fields.
 - **Escapes.** Selector literals are single-line and recognize only `\"`; use single-quoted strings
   inside selector bodies (`jp"$.paths.*[?(@property == 'get')]"`).
-- **JSONPath extensions.** `~` at the end of a query returns member-name nodes instead of values.
-  Inside filters, `@property` (with bantay alias `@key`) is the current member name or array index,
-  and `@path` is the normalized path of the current node. `@key` is a bantay alias, not a JSONPath
-  Plus variable. Standard RFC 9535 filters, slices, unions, and functions (`length`, `count`,
-  `match`, `search`, `value`) are supported. Out of scope for v0.1.0: all other JSONPath Plus
-  extensions, including `^`, `@parent`, `@parentProperty`, `@root`, type selectors, backtick
-  escaping, and custom functions/sandboxes.
+- **JSONPath extensions.** Support is limited to the JSONPath Plus subset `~`, `@property`, and
+  `@path`, plus the bantay alias `@key` for `@property` (`@key` is not a JSONPath Plus variable).
+  `~` at the end of a query returns key nodes instead of values (scalar key nodes, or `unknown` for
+  complex YAML keys). Inside filters, `@property` (or `@key`) is the current member name or array
+  index, and `@path` is the normalized path of the current node. Standard RFC 9535 filters, slices,
+  unions, and functions (`length`, `count`, `match`, `search`, `value`) are supported. Out of scope
+  for v0.1.0: all other JSONPath Plus extensions, including `^`, `@parent`, `@parentProperty`,
+  `@root`, type selectors, backtick escaping, and custom functions/sandboxes.
 - **Data view.** Selectors traverse the resolved data view: YAML anchors/aliases/merge keys are
   expanded and TOML tables/dotted keys are normalized. With `resolve_refs = true`, `$ref` mappings
   are resolved in the data view (internal JSON Pointer and repo-relative files; see
@@ -202,11 +209,13 @@ the top-level pattern, a node field value, or the right-hand side of `<:`.
   ancestor-or-self, self, attribute, following-sibling, and preceding-sibling axes; node tests
   (`*`, element names, `@name`, `@*`, `text()`, `comment()`, `processing-instruction()`, `node()`);
   predicates; boolean/relational operators; and the functions listed in
-  [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats). Namespace
-  prefixes resolve from the document root's in-scope declarations as a bantay extension (undeclared
-  prefixes are errors; use `local-name()` for locally declared prefixes). HTML uses the HTML5
-  recovered tree (implied `html`/`head`/`body` elements included, HTML-namespace tag/attribute names
-  lowercased, foreign content handled per HTML5).
+  [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats). In XML,
+  namespace prefixes resolve from the document root's in-scope declarations as a bantay extension
+  (undeclared prefixes are errors; use `local-name()` or `namespace-uri()` for locally declared
+  prefixes). HTML has no namespace declarations even in SVG/MathML foreign content, so `xmlns*`
+  attributes are ordinary attributes and namespace prefixes are errors; HTML uses the HTML5
+  recovered tree (implied `html`/`head`/`body` elements included, namespaces and name case assigned
+  by HTML5 tree construction, foreign content handled per HTML5).
 
 ```bantay
 rule openapi_operation_summary {
@@ -359,7 +368,7 @@ to match. Conditions are evaluated in order.
 | `if (c1) { c2 } else { c3 }` | Runs `c2` when `c1` holds, otherwise `c3` |
 | `$x = value` | Assigns a value to a metavariable |
 | `$x += value` | Appends to a list or concatenates a string bound to `$x` |
-| `$x => p` or `$x => .` | Rewrites the value(s) bound to `$x`; `.` deletes them |
+| `$x => replacement` | Rewrites the value(s) bound to `$x`; `replacement` must be a snippet, a metavariable bound to a snippet/text, or `.` (delete) |
 | `register_diagnostic(...)` | Reports a diagnostic when evaluation reaches this condition |
 
 String patterns compare the full text of the value. Regex patterns must match the full text.
@@ -386,8 +395,8 @@ values and assignments, not a node pattern.
 ## Rewrites and fixes
 
 - `pattern => replacement` rewrites each matched source span using `replacement`. The replacement
-  must be a snippet (including a metavariable bound to a snippet or text), a language-tagged snippet,
-  or a metavariable; no other pattern forms are valid replacement syntax.
+  must be a snippet (a backtick or language-tagged snippet), a metavariable bound to a snippet or
+  text, or `.` (delete); no other pattern forms are valid replacement syntax.
 - `pattern => .` deletes the matched span.
 - Rewrites are usable anywhere a pattern or condition is valid inside code-family rules. In a
   `where` block the left side must be a metavariable: `$call => `logger.info($message)``.
@@ -395,8 +404,10 @@ values and assignments, not a node pattern.
   `fix_kind = "unsafe"` (the default) marks a fix that may change behavior. `fix_kind` is passed to
   `register_diagnostic`. Data, markup, file, and layout rules are diagnostics-only: `=>` and
   `fix_kind` are validation errors there.
-- In a rule targeting several languages, use a language-tagged replacement scoped to the matching
-  language arm. A rewrite whose language tag does not match the current file does not apply.
+- In a rule with more than one effective code language, a bare backtick snippet replacement is a
+  validation error: use a language-tagged replacement scoped to the matching language arm, a
+  metavariable bound to a snippet/text, or `.` (delete). A rewrite whose language tag does not match
+  the current file does not apply.
 
 ```bantay
 rule prefer_logger {

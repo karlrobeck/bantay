@@ -5,12 +5,15 @@ identifiers that are **not** reserved, and words reserved for future syntax. Tok
 in [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens); the grammar is in
 [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax).
 
-Keywords are case-sensitive and are reserved for user-defined identifiers: rule IDs, capture names,
-and metavariable names cannot be keywords. **UAST field names and built-in named-argument keys are
-contextual identifiers**, not user-defined identifiers; keyword spellings are accepted in those
-positions (`pattern`, `entries`, `raw`, `language`, `test`, `file`, and so on). Contextual
-identifiers can be used as identifiers elsewhere but have special meaning in specific positions;
-avoid using them as rule IDs.
+Keywords are case-sensitive. Active keywords and words reserved for future use are reserved for
+user-defined identifiers: rule IDs, path capture names, and metavariable names cannot be active or
+future-reserved keywords. **UAST field names and built-in named-argument keys are contextual
+identifiers**, not user-defined identifiers: both keyword spellings (`pattern`, and so on) and
+ordinary contextual identifiers (`entries`, `raw`, `language`, `test`, `file`, and so on) are
+accepted in those positions. The words `file`, `entries`, `raw`, `language`, and `test` were removed
+from the reserved-for-future list: they are contextual identifiers, not reserved keywords, and may
+also be used elsewhere as ordinary identifiers, though using them as user identifiers is
+discouraged.
 
 ## Active keywords (28)
 
@@ -66,7 +69,7 @@ elsewhere in the grammar.
 | `start_column`, `end_column` | `range` arguments | 1-based inclusive column bounds |
 | `register_diagnostic` | Built-in condition | Reports a diagnostic from a `where` block; invalid in pattern positions |
 | `schema` | Built-in pattern | JSON Schema predicate `schema(file = p"...", dialect = ...)` in data-family rules; invalid as a bare condition |
-| `file` | `schema` argument | Repository-relative JSON Schema file path (path pattern); contextual keyword spelling accepted as an argument key |
+| `file` | `schema` argument | Repository-relative JSON Schema file path (path pattern); contextual identifier accepted as an argument key |
 | `dialect` | `schema` argument | JSON Schema dialect: `"2020-12"`, `"draft-07"`, or `"draft-04"` |
 | `profile` | Rule metadata | Profile ID: `openapi`, `json_schema`, `compose`, or `kubernetes` (data-family rules only) |
 | `resolve_refs` | Rule metadata | Boolean; resolves `$ref` mappings in the selector data view (data-family rules only; default `false`) |
@@ -80,10 +83,11 @@ Enum values are strings, not keywords: `"error"`, `"warn"`, `"info"`, `"hint"`, 
 Predefined metavariables are not keywords: `$program` (code root node), `$document` (document root
 node), and `$filename` (current repository-relative path). `$bantay_*` metavariable names are
 reserved. UAST node kinds and field names are documented in
-[UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST); some field names coincide with
-keyword spellings (`pattern`, `entries`, `raw`, `language`, `test`) and are valid because field
-names are contextual. `program` is both an active keyword and a UAST node kind; `document` is a UAST
-node kind, not a keyword.
+[UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST). Some field names are ordinary
+contextual identifiers removed from the reserved list (`entries`, `raw`, `language`, `test`), and
+some accept keyword spellings (`pattern`); both are valid because field names are contextual.
+`program` is both an active keyword and a UAST node kind; `document` is a UAST node kind, not a
+keyword.
 
 ## Reserved for future use
 
@@ -125,13 +129,17 @@ lets future versions add syntax without breaking existing rule files.
 
 - Keywords are matched case-sensitively: `Rule`, `WHERE`, and `Pattern` are identifiers, not
   keywords.
-- Reserved active and future keywords cannot be used as rule IDs, path capture names, or
+- Active and future-reserved keywords cannot be used as rule IDs, path capture names, or
   metavariable names. They are accepted as UAST field names and built-in named-argument keys, where
-  they are contextual identifiers.
+  they are contextual identifiers. Contextual-only identifiers (`file`, `entries`, `raw`,
+  `language`, `test`) are not reserved keywords and remain usable as ordinary identifiers, though
+  using them as user identifiers is discouraged.
 - Rule IDs use snake_case and should match the file name without the `.bantay` extension.
-- UAST node kinds, field names, capture names, and language IDs are identifiers, not keywords, but
-  field names and named-argument keys may use keyword spellings (see
-  [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) and
+- UAST node kinds, field names, capture names, language IDs, and profile IDs are generally
+  identifiers rather than keywords, with two exceptions: `program` is both an active keyword and the
+  code-root UAST kind/root pattern, and field names and named-argument keys accept keyword spellings
+  because those positions are contextual. Capture and metavariable names follow the reserved-keyword
+  restriction above (see [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) and
   [File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions)).
 - New keywords require a specification update here and in
   [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens) before implementation.

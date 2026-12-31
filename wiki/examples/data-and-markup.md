@@ -252,6 +252,9 @@ rule json_object_requires_name {
 
 For nested objects, select them with JSONPath (for example `jp"$..items[*]"`) and apply the same
 node pattern condition to the selected mapping. Selectors traverse the data view (anchors/merge keys
-expanded, TOML normalized, `$ref` resolved only with `resolve_refs = true`) and return backing raw
-UAST nodes; node patterns and conditions on a selected value inspect its raw fields, so duplicate
-keys, aliases, merge keys, and `$ref` mappings stay visible exactly as written.
+expanded, TOML normalized, `$ref` resolved only with `resolve_refs = true`) and return UAST nodes
+with spans: raw-backed nodes where present, or synthesized TOML normalization nodes (see
+[Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats)). Node
+patterns and conditions on a raw-backed selected value inspect its raw fields; a resolved alias,
+merge key, or `$ref` binds the target's raw backing node (or synthesized TOML node), so inspect the
+parent raw mapping to see `<<`, alias, or `$ref` entries as written.

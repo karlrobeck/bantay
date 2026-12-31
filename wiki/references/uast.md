@@ -32,9 +32,10 @@ tree-sitter-style field names; the catalogue below is bantay's own contract.
    lowered with the same rules as source files, so snippets and node patterns match each other.
    Data and markup rules use UAST node patterns and selectors instead of snippets.
 6. **Raw and resolved views.** Data documents preserve raw syntax (anchors, aliases, merge keys,
-   duplicate keys, `$ref` mappings) in the UAST, while selectors evaluate a resolved **data view**
-   (anchors/merge keys expanded; `$ref` resolved only when `resolve_refs = true`). Node patterns and
-   selector results are always UAST nodes with spans.
+   duplicate keys, `$ref` mappings) in the UAST, while selectors traverse a resolved **data view**
+   (anchors/merge keys expanded; TOML normalized; `$ref` resolved only when `resolve_refs = true`).
+   Selector results are UAST nodes with spans: raw-backed UAST nodes where present, or synthesized
+   TOML normalization nodes that have no direct raw counterpart (see Document UAST).
 
 ## Node model
 
@@ -69,7 +70,8 @@ Every node is a JSON-compatible object:
 - `native_kind` (string, optional): the source parser's node kind. On the node envelope it is
   implementation-defined metadata and is **not** a matchable field on core nodes; rules should not
   depend on it. The `unknown` node kind additionally exposes `native_kind` and `text` as ordinary
-  matchable fields; their values are implementation-defined and unstable.
+  matchable fields; the matchable `native_kind` field carries the same source parser node kind as
+  the envelope metadata. Their values are implementation-defined and unstable.
 
 **Code root node.** Every code file lowers to a single `program` node:
 
@@ -96,19 +98,19 @@ tree (`comment` with `kind` and `text`) so XPath can select them; they are also 
 
 **Unknown construct.** Any source construct not covered by the catalogue lowers to:
 
-- `unknown`: `native_kind: string`, `text: string` (raw source text), `children: list<node>`.
-  These three are fields of the `unknown` node (unlike the optional envelope `native_kind` metadata),
-  so node patterns can match them:
+- `unknown`: `native_kind: string` (same value as the envelope `native_kind`), `text: string` (raw
+  source text), `children: list<node>`. These three are fields of the `unknown` node (unlike the
+  optional envelope `native_kind` metadata), so node patterns can match them:
 
 ```json
 {
   "kind": "unknown",
   "fields": {
-    "native_kind": "macro_rules!",
+    "native_kind": "macro_definition",
     "text": "macro_rules! m { ... }",
     "children": []
   },
-  "span": { "start": { "byte": 0, "line": 1, "column": 1 }, "end": { "byte": 23, "line": 1, "column": 24 } },
+  "span": { "start": { "byte": 0, "line": 1, "column": 1 }, "end": { "byte": 22, "line": 1, "column": 23 } },
   "language": "rust",
   "native_kind": "macro_definition"
 }
@@ -468,17 +470,24 @@ Data nodes represent values; formatting, comments, and syntactic styles are pres
 keep their written structure, and `$ref` mappings stay as ordinary entries. Selectors (`jp"..."`)
 traverse a **data view** built from the raw tree:
 
-- Every data-view node is backed by a raw UAST node at its source location. Selector results are
-  those backing raw UAST nodes (with their raw spans and raw fields). Node patterns and conditions
-  applied to a selector-bound value therefore inspect its raw fields; resolved aliases, merge keys,
-  and `$ref`s bind the raw target node.
+- Data-view nodes that correspond to source constructs are backed by raw UAST nodes at their source
+  locations. Selector results are UAST nodes with spans: raw-backed selector results are the
+  backing raw UAST nodes (with their raw spans and raw fields), and node patterns and conditions
+  applied to them inspect raw fields; resolved aliases, merge keys, and `$ref`s bind the target's
+  raw backing node, or a synthesized TOML node when the target is synthesized.
 - YAML anchors and aliases are expanded, and merge keys (`<<`, or `!!merge`, whose value may be a
   mapping node or a sequence of mapping nodes) merge the referenced mapping entries into the
   receiving mapping. Explicit keys in the receiving mapping override merged keys regardless of
   position; for a sequence of merged mappings, earlier mappings override later ones. A quoted
   `'<<'` is an ordinary string key, not a merge key.
 - TOML tables, inline tables, and dotted keys flatten into nested `mapping` nodes; arrays of tables
-  become `sequence` nodes of `mapping`; inline tables are `mapping` nodes.
+  become `sequence` nodes of `mapping`; inline tables are `mapping` nodes. Normalization can
+  synthesize nodes with no direct raw counterpart: intermediate mappings from dotted keys (for
+  example `a` from `a.b = 1`) and the `sequence` wrapper for repeated `[[items]]` tables. A
+  synthesized node carries a span covering the contributing raw entries/headers, binds as a
+  synthesized data-view UAST node when selected, and is matched by node patterns against its
+  synthesized fields; each array-of-tables item mapping is backed by its raw table mapping.
+  Selecting a raw-backed parent mapping observes the written keys.
 - Duplicate keys are preserved as separate entries in the raw tree. JSON and YAML duplicate keys
   report parse diagnostics but the document is still evaluated; member lookup in the data view uses
   last-wins semantics. TOML forbids duplicate keys, so a TOML duplicate is a syntax error and the
@@ -605,8 +614,10 @@ kinds.
 - `attribute`: `name: string` (source spelling in XML; parser-normalized name in the HTML namespace,
   with canonical case adjustments in foreign content), `local_name: string`,
   `namespace: string | null`, `value: node | null`. `value` is a `text` node or `null` for a
-  valueless HTML attribute. Namespace declarations (`xmlns`, `xmlns:prefix`) are ordinary attributes;
-  namespace resolution is reflected in `element.namespace` / `attribute.namespace`.
+  valueless HTML attribute. Namespace declarations (`xmlns`, `xmlns:prefix`) are ordinary attributes.
+  In XML they bind prefixes and namespace resolution is reflected in `element.namespace` /
+  `attribute.namespace`; in HTML they never bind namespaces, which come only from HTML5 tree
+  construction.
 - `text`: `text: string` (decoded text), `raw: string` (source spelling including entities and
   CDATA markers), `kind: "text" | "cdata" | "raw_text"`. `raw_text` is used for HTML `script`/
   `style` content.
@@ -671,7 +682,7 @@ HTML and XML have separate parsers even though they share markup nodes and XPath
 | YAML scalar (plain, quoted, block, tagged) | `scalar` with resolved `kind`; `raw` preserves spelling |
 | YAML anchor / alias / merge key | `anchor` field / `alias` node / `<<` entry in raw tree; expanded in data view |
 | TOML table / array of tables / inline table / array | `mapping` / `sequence` / `mapping` / `sequence` |
-| TOML dotted keys (`a.b = 1`) | Nested `mapping` in the data view; raw tree keeps written keys |
+| TOML dotted keys (`a.b = 1`) | Nested `mapping` in the data view; raw tree keeps written keys; intermediate mappings are synthesized data-view nodes |
 | TOML date/time values | `scalar(kind = "date" \| "time" \| "datetime")` |
 | Duplicate keys | All entries preserved in raw tree; parse diagnostic reported |
 | Comments in data files | `comment` nodes in `document.comments` |
@@ -704,9 +715,12 @@ HTML and XML have separate parsers even though they share markup nodes and XPath
   each YAML document root value (or the single root value for JSON/TOML) for data, and the
   `document` node for markup. `$document` is the file's root `document` node.
 - Selector literals (`jp"..."`, `xp"..."`) traverse the data view (for data) or the markup tree and
-  return backing raw UAST nodes with spans. Conditions and node patterns on a selector-bound value
-  inspect raw fields; `$ref` resolution for `jp"..."` depends on `resolve_refs = true`, and schema
-  validation is user-wired through `schema(file = p"...", dialect = ...)` (see
+  return UAST nodes with spans: backing raw UAST nodes where present, or synthesized TOML
+  normalization nodes (intermediate dotted-key mappings and array-of-tables sequence wrappers).
+  Conditions and node patterns on a raw-backed selector value inspect raw fields; on synthesized
+  nodes they inspect synthesized fields. `$ref` resolution for `jp"..."` depends on
+  `resolve_refs = true`, and schema validation is user-wired through
+  `schema(file = p"...", dialect = ...)` (see
   [Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles)).
 
 ## Versioning

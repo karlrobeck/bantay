@@ -44,23 +44,24 @@ rule no_console_log {
 
 ## Pattern rules
 
-A `pattern` rule targets one language family: **code** (`rust`, `typescript`, `javascript`),
-**data** (`json`, `yaml`, `toml`), or **markup** (`xml`, `html`). It matches the
-[UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) of each target file, reports
-findings through `register_diagnostic`, and (for code rules only) can attach rewrites. Mixing
-language families in one rule is a validation error.
+A `pattern` rule's non-empty effective languages come from one language family: **code** (`rust`,
+`typescript`, `javascript`), **data** (`json`, `yaml`, `toml`), or **markup** (`xml`, `html`). It
+matches the [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) of each target file,
+reports findings through `register_diagnostic`, and (for code rules only) can attach rewrites.
+Mixing language families in a rule's effective languages is a validation error.
 
 ### Code rules
 
 A code rule matches the Code UAST of each target file. It reports findings through
 `register_diagnostic` and can attach rewrites.
 
-- **Languages and snippets.** If `languages` lists one language (or config resolves to one
-  language), bare backtick snippets are parsed in that language. When a rule targets several code
-  languages, use language-tagged snippets (`typescript"..."`) and/or language-neutral UAST node
-  patterns. Bare backtick snippets in a multi-language rule are a validation error. A
-  language-tagged snippet matches only files of its tagged language. Snippets are invalid in data
-  and markup rules.
+- **Languages and snippets.** When the rule's effective language set is non-empty and has exactly one
+  code language, bare backtick snippets are parsed in that language. When the effective language set
+  contains several code languages, use language-tagged snippets (`typescript"..."`) and/or
+  language-neutral UAST node patterns. Bare backtick snippets in a multi-language rule (more than one
+  effective code language) are a validation error. A language-tagged snippet matches only files of
+  its tagged language; when the effective language set is non-empty, its language must be in that
+  set. Snippets are invalid in data and markup rules. An empty effective language set skips the rule.
 - **Matching.** The top-level pattern is tested at every node in the file. Use `contains`, `within`,
   `program(...)`, or node fields to express relationships.
 - **Diagnostic target.** `register_diagnostic(span = ...)` requires a metavariable bound to a UAST
@@ -103,8 +104,8 @@ rule prefer_logger {
 
 ### Multi-language code rules
 
-When a rule targets several languages, pair each language with its own tagged snippets and rewrite,
-or use UAST node patterns when no rewrite is needed:
+When a rule's effective language set contains several code languages, pair each language with its
+own tagged snippets and rewrite, or use UAST node patterns when no rewrite is needed:
 
 ```bantay
 rule no_console_log {
@@ -124,9 +125,11 @@ rule no_console_log {
 }
 ```
 
-UAST node patterns match all listed languages directly. Rewrites in a multi-language rule must be
-language-tagged; a rewrite whose tag does not match the current file language does not apply, so
-prefer per-language arms for rules with fixes.
+UAST node patterns match all effective languages directly. In a rule with more than one effective
+code language, a bare backtick snippet replacement is a validation error: use a language-tagged
+replacement, a metavariable bound to a snippet/text, or `.` (delete). A language-tagged replacement
+whose tag does not match the current file language does not apply, so prefer per-language arms for
+rules with fixes.
 
 ### Document rules (data and markup)
 
@@ -135,16 +138,20 @@ markup) and document node patterns. Their top-level pattern is matched against t
 subject**: each YAML document root value (or the single root value for JSON/TOML) for data rules,
 and the `document` node for markup rules. They are diagnostics only in v0.1.0.
 
-- **Selectors.** `jp"..."` traverses the data view (RFC 9535 JSONPath plus bantay key extensions
-  `~`, `@property`/`@key`, `@path`); `xp"..."` uses an XPath 1.0 subset over the XML/HTML tree with
-  document-root namespace resolution. At top level the selector subject is the document subject;
-  inside `$x <: jp"..."` it is `$x`. Each selected result is a backing raw UAST node with a span and
-  binds in turn with `as $x`; zero matches means no match. Node patterns on a bound value inspect
-  raw fields. See [Patterns](https://github.com/karlrobeck/bantay/wiki/Language-Patterns) and
+- **Selectors.** `jp"..."` traverses the data view (RFC 9535 JSONPath plus the JSONPath Plus subset
+  `~`, `@property` with bantay alias `@key`, and `@path`); `xp"..."` uses an XPath 1.0 subset over
+  the XML/HTML tree with XML document-root namespace resolution. At top level the selector subject
+  is the document subject; inside `$x <: jp"..."` it is `$x`. Each selected result is a UAST node
+  with a span (a backing raw UAST node, or a synthesized TOML normalization node; see
+  [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats)) and binds
+  in turn with `as $x`; zero matches means no match. Node patterns on a raw-backed bound value
+  inspect raw fields; on a synthesized node they inspect synthesized fields. See
+  [Patterns](https://github.com/karlrobeck/bantay/wiki/Language-Patterns) and
   [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats).
 - **Diagnostic target.** `register_diagnostic(span = ...)` requires a metavariable bound to a
-  document UAST node (selector result, `mapping`, `element`, `scalar`, `~` key node, ...). Data and
-  markup rules must not use `path` diagnostics; `files` rules use `path`.
+  document UAST node (selector result, synthesized TOML normalization node, `mapping`, `element`,
+  `scalar`, `~` key node, ...). Data and markup rules must not use `path` diagnostics; `files` rules
+  use `path`.
 - **Profiles.** `profile = openapi | json_schema | compose | kubernetes` restricts the rule to
   documents detected as that profile (per document for YAML multi-document files). Profiles detect
   and gate only; they do not bundle schemas or rules. See
@@ -277,14 +284,18 @@ Rewrites are single-file; cross-file edits, file creation, and file renames are 
 ## Validation
 
 v0.1.0 rejects invalid rule files before evaluation: unknown metadata keys or language/profile IDs,
-missing or multiple rule bodies, `languages`/`profile`/`resolve_refs` on file/layout rules,
-`profile`/`resolve_refs` on code/markup rules, mixed language families, pattern and `files` rules
-without a diagnostic (and layout rules without `require`), `register_diagnostic`/`schema(...)` in
-the wrong positions, bare snippets in multi-language or document rules, language-tagged snippets
-outside the effective language set, rewrite replacements outside snippet/metavariable/`.`,
-`sequential` outside the top level, selectors/schema predicates in the wrong family, profile/language
-incompatibilities, wrong diagnostic arguments, fixes in non-code rules, captures in `layout`
-requirements, invalid path patterns/selectors, invalid schema files or references, undeclared XPath
-namespace prefixes, invalid regex capture counts, reserved `$bantay_*` names, keyword use as a user
-identifier, and unknown UAST node kinds or fields. The complete list is in
+wrong metadata/value types, missing or multiple rule bodies, `languages`/`profile`/`resolve_refs` on
+file/layout rules, profile/language incompatibilities, pattern and `files` rules without a
+diagnostic (and layout rules without `require`), `register_diagnostic`/`schema(...)` in the wrong
+positions, rewrite replacements outside snippet/metavariable-bound-to-snippet-or-text/`.`,
+`sequential` outside the top level, wrong diagnostic arguments or types, fixes in non-code rules,
+captures in `layout` requirements, invalid path patterns/selectors, invalid schema files or
+references, invalid regex capture counts, reserved `$bantay_*` names, reserved keyword use as a rule
+ID/capture/metavariable, and unknown UAST node kinds or fields. When the effective language set is
+non-empty, validation also rejects mixed families, `profile`/`resolve_refs` on code/markup rules,
+selectors/schema predicates in the wrong family, bare snippets unless the rule is code-family with
+exactly one effective code language, language-tagged snippets outside the effective set, and bare
+backtick snippet replacements in multi-language rules. Disabled (`level = "off"`) rules are still
+validated; rules with an empty effective language set are skipped after structural and metadata
+validation. The complete list is in
 [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax#validation-errors).

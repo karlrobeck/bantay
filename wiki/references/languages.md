@@ -16,9 +16,10 @@ document rules operate on the document UAST and selectors described in
 | `xml` | markup | `.xml`, `.svg`, `.xhtml`, `.xsd`, `.xsl`, `.xslt` | [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats) |
 | `html` | markup | `.html`, `.htm` | [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats) |
 
-> **Family rule.** A pattern rule targets languages from exactly one family: code, data, or markup.
-> Mixing families in `languages` is a validation error. Snippets are code-family only; data and
-> markup rules use selectors (`jp"..."`, `xp"..."`) and document UAST node patterns.
+> **Family rule.** A pattern rule's non-empty effective languages come from exactly one family:
+> code, data, or markup. Mixing families in a rule's effective languages is a validation error.
+> Snippets are code-family only; data and markup rules use selectors (`jp"..."`, `xp"..."`) and
+> document UAST node patterns.
 
 Code language selection:
 
@@ -49,7 +50,7 @@ syntax minus type-only syntax; cells calling out differences are explicit.
 | Function expression | — (closures only) | `const f = function (...) { ... }` | Same | `function_definition` | `style = "expression"` |
 | Methods, `get`/`set`, `constructor` | `fn name(&self, ...)` in impl/trait | `name(...) { ... }` in class/object; `get x()`, `set x(v)`, `constructor(...)` | Same | `function_definition` | `style = "method"`; getter/setter/constructor names are recorded in `name` |
 | Closure / arrow function | `\|x\| expr`, `move \|x\| { ... }`, `async \|x\| ...` | `(x) => expr`, `async x => { ... }` | Same | `lambda_expression` | `parameters`, `body`, `async`, `return_type`; Rust `move` is not represented |
-| Parameter / receiver | `x: T`, `mut x: T`, `&self`, `self: Box<Self>`, C-variadic `...` (only in `extern "C"`/`extern "C-unwind"` declarations and definitions) | `x: T`, `x?: T`, `x = v`, `...rest` | `x`, `x = v`, `...rest` | `parameter` | `pattern`, `type`, `default`, `variadic`, `mutable`, `receiver`; Rust C-variadic parameters are modeled by `parameter.variadic` |
+| Parameter / receiver | `x: T`, `mut x: T`, `&self`, `self: Box<Self>`, C-variadic `...` in variadic `extern` declarations, or in non-naked definitions only for `extern "C"`/`extern "C-unwind"` | `x: T`, `x?: T`, `x = v`, `...rest` | `x`, `x = v`, `...rest` | `parameter` | `pattern`, `type`, `default`, `variadic`, `mutable`, `receiver`; extern-block variadic declarations allow the ABI strings `aapcs`, `C`, `cdecl`, `efiapi`, `system`, `sysv64`, `win64`, and their `-unwind` variants; Rust C-variadic parameters are modeled by `parameter.variadic` |
 | `class` | — | `class Name extends Base implements I { ... }` | Same | `class_definition` | `name`, `extends`, `implements`, `type_parameters`, `body`, `attributes`, `visibility` |
 | `interface` / `trait` | `trait Name: Super { ... }` | `interface Name extends A, B { ... }` | — | `interface_definition` | Rust supertraits and TS `extends` both populate the `extends` list |
 | `struct` | `struct Name<T> { field: T }` | — (object type literal → `object_type`) | — | `struct_definition` | `fields` is a list of `field_definition` |
@@ -180,7 +181,7 @@ v0.1.0 limits; see [Coverage gaps](#coverage-gaps).
 | `unsafe` | `unsafe fn`, `unsafe { }`, `unsafe trait`/`impl` | Dropped | Gap |
 | `union` (weak) | `union U { ... }` | `unknown` | Gap |
 | `raw` (weak) | `&raw const x`, `&raw mut x` | `unary_expression(operator = "&raw const" \| "&raw mut")` | Modeled |
-| `safe` (weak) | `extern "C" { safe fn ... }`, `safe static` | Dropped | Gap |
+| `safe` (weak) | `unsafe extern "C" { safe fn ...; }`, `unsafe extern "C" { safe static X: T; }` (`safe static` requires an immutable static) | Dropped | Gap |
 | `use` | `use path::{a, b as c, *};` | `import_statement`, `import_specifier` | Modeled |
 | `where` | `where T: Bound` | Dropped | Gap |
 | `while` | `while cond { }`, `while let` | `loop_statement(kind = "while")`; `while let` pattern binding is a gap | Modeled / Gap |
@@ -322,8 +323,8 @@ Rules that depend on them should use `unknown` nodes or avoid relying on their s
   `function_definition(name = identifier(name = r"^_.*"))` works for Rust, TypeScript, and JavaScript.
 - Use language-tagged snippets (`rust"..."`, `typescript"..."`, `javascript"..."`) to express
   language idioms; a language-tagged snippet matches only files of its language. Bare backtick
-  snippets are valid only when the rule's effective language set has exactly one code language and
-  snippets are not used in data/markup rules.
+  snippets are valid only when the rule's effective language set is non-empty and has exactly one
+  code language, and snippets are not used in data/markup rules.
 - Rules that match extension kinds (`rust_impl_block`, `jsx_element`) should list the matching
   language in `languages` metadata.
 - Validate cross-language assumptions against the matrices above; bodies and type syntax often differ

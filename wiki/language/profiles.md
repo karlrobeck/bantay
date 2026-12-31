@@ -59,7 +59,8 @@ Notes:
 
 `resolve_refs = true` is valid on data-family pattern rules (default `false`). It resolves `$ref`
 mappings in the **data view** used by `jp"..."` selectors and `schema(...)`. Raw UAST node patterns
-and `$document` still see the original mapping.
+and `$document` still see the original mapping. A resolved selector binds the raw target node, or a
+synthesized TOML normalization node when the target is synthesized.
 
 - A mapping is a reference when it has exactly one entry, whose key is the scalar `$ref` and whose
   value is a string scalar. Sibling entries next to `$ref` (for example an OpenAPI 3.1 `$ref` with

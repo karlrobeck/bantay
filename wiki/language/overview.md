@@ -30,9 +30,10 @@ A `pattern` rule belongs to one **language family**:
 | data | `json`, `yaml`, `toml` | `jp"..."` JSONPath selectors, Document UAST node patterns, `profile`, `resolve_refs`, `schema(...)` |
 | markup | `xml`, `html` | `xp"..."` XPath selectors, Document UAST node patterns |
 
-Mixing families in one rule is a validation error. Document rules (data and markup) are
-diagnostics-only in v0.1.0. File rules use path patterns (`p"..."`) with captures, globs, and
-backreferences; layout `require` items accept globs and alternations only (no captures).
+Mixing families in a rule's non-empty effective languages is a validation error. Document rules
+(data and markup) are diagnostics-only in v0.1.0. File rules use path patterns (`p"..."`) with
+captures, globs, and backreferences; layout `require` items accept globs and alternations only (no
+captures).
 
 ## Minimal examples
 
@@ -146,8 +147,9 @@ specifications the language is grounded in.
 Pattern rules require at least one `register_diagnostic(...)` call to report a finding. File rules
 report through `register_diagnostic(path = ..., ...)`; layout requirements report automatically when
 an item is missing. Only code-family rules support fixes (`=>`, `fix_kind`); document, file, and
-layout rules are diagnostics-only in v0.1.0. Malformed documents report parse diagnostics and are
-skipped by pattern rules.
+layout rules are diagnostics-only in v0.1.0. Malformed JSON, YAML, TOML, and XML documents report
+parse diagnostics and are skipped by pattern rules; HTML5 parse errors report diagnostics but the
+recovered tree is still evaluated.
 
 ## Terms
 
@@ -166,7 +168,7 @@ skipped by pattern rules.
 | Metavariable | A `$name` placeholder bound during matching; also used for path captures |
 | Path pattern | A `p"..."` literal with globs and `{capture}` placeholders |
 | Selector | A `jp"..."` JSONPath or `xp"..."` XPath pattern selecting document nodes |
-| Data view | The resolved view selectors evaluate: YAML anchors/merge keys expanded, TOML normalized, `$ref` resolved only when `resolve_refs = true` |
+| Data view | The resolved view that selectors traverse: YAML anchors/merge keys expanded, TOML normalized, `$ref` resolved only when `resolve_refs = true`; results are UAST nodes with spans (raw-backed nodes where present, synthesized TOML normalization nodes otherwise) |
 | Profile | A detected document kind (`openapi`, `json_schema`, `compose`, `kubernetes`) used to gate data rules |
 | Schema predicate | The built-in `schema(file = p"...", dialect = ...)` pattern for data nodes |
 | Diagnostic | A reported finding with a rule ID, message, severity, and a span or path |
@@ -202,8 +204,8 @@ the following projects:
 - [Redocly configurable rules](https://redocly.com/docs/cli/rules/configurable-rules) — subject and
   assertion style for OpenAPI checks.
 - [RFC 9535 JSONPath](https://www.rfc-editor.org/rfc/rfc9535.html) and
-  [JSONPath Plus](https://github.com/JSONPath-Plus/JSONPath) — selector semantics and key extensions
-  (`~`, `@property`, `@path`).
+  [JSONPath Plus](https://github.com/JSONPath-Plus/JSONPath) — selector semantics and the supported
+  JSONPath Plus subset (`~`, `@property` with bantay alias `@key`, `@path`).
 - [OpenAPI Specification 3.1](https://spec.openapis.org/oas/v3.1.0.html),
   [Compose specification](https://github.com/compose-spec/compose-spec), and
   [kubeconform](https://github.com/yannh/kubeconform) — document formats and schema validation

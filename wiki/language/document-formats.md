@@ -22,8 +22,9 @@ Schema files with `schema(...)` or `[[schemas]]`. The node catalogue is in
 | `xml` | markup | `.xml`, `.svg`, `.xhtml`, `.xsd`, `.xsl`, `.xslt` | XML 1.0 with namespaces |
 | `html` | markup | `.html`, `.htm` | HTML5 tree construction (implied elements, void elements, raw text) |
 
-A pattern rule targets languages from one family only. Mixing code, data, and markup language IDs in
-one rule's `languages` is a validation error. `files` and `layout` rules are language-agnostic.
+A pattern rule's non-empty effective language set must come from one family only. Mixing code, data,
+and markup language IDs in one rule's effective languages is a validation error. `files` and
+`layout` rules are language-agnostic.
 
 ## Data formats matrix
 
@@ -47,7 +48,7 @@ Data documents lower to `document(body = list<root value>)`; the data nodes `map
 | Anchor / alias | — | `&anchor value`, `*alias` | — | `anchor` field on the anchored node; `alias(name)` node for aliases | Raw tree keeps aliases; data view expands them |
 | Merge key | — | Plain `<<` (or `!!merge`) with a mapping or sequence of mappings (`<<: *anchor`, `<<: [*a, *b]`); quoted `'<<'` is an ordinary key | — | `entry(key = scalar("<<"), value = alias/mapping/sequence)` | Raw tree keeps the merge entry; data view merges. Explicit receiver keys override merged keys regardless of position; earlier mappings in a sequence override later ones |
 | Tag | — | `!!str 1`, `!custom value` | — | `tag` field on the value node | Standard tags resolve scalar kinds; unknown tags stay in `tag` |
-| Multi-document stream | — | `---` separators | — | One root value per document in `document.body` | Top-level document patterns and selectors evaluate per document |
+| Multi-document stream | — | `---` separators | — | One root value per document in `document.body` | Top-level document patterns and selectors traverse per document |
 | Duplicate keys | Preserved in raw tree; parse diagnostic; still evaluated | Preserved in raw tree; parse diagnostic; still evaluated | Parse error (TOML forbids duplicates) | Multiple `entry` nodes in raw tree | JSON/YAML data view uses last-wins lookup; TOML document is skipped |
 | `$ref` mapping | `{ "$ref": "..." }` | `$ref: ...` | `"$ref" = "..."` | Plain `mapping` in raw tree | Resolved in data view only when `resolve_refs = true`; TOML `$ref` key must be quoted because `$` is not a bare-key character |
 | Syntax error | Parse diagnostic | Parse diagnostic | Parse diagnostic | — | Malformed JSON/YAML/TOML documents are skipped by pattern rules (HTML exception below) |
@@ -81,7 +82,7 @@ these nodes but use different parsers: **HTML is not XML**.
 | Optional / implied tags | Start and end tags required; well-formedness error otherwise | Some start tags (`html`, `head`, `body`, `tbody`, ...) and some end tags (`p`, `li`, `td`, ...) may be omitted | `element(implied = true)` only when a start tag is omitted and the parser inserts the element; omitted end tags close explicit elements (`implied = false`) | XPath sees the parsed tree; omitted end tags do not create implied elements |
 | Case sensitivity | Case-sensitive names | HTML-namespace tag and attribute names lowercased; HTML5 canonical case adjustments apply in SVG/MathML foreign content | `name`, `local_name` | HTML `name` is parser-normalized; XML `name` is source spelling |
 | Attribute | `name="value"` (quoted) | `name="value"`, `name='value'`, valueless `disabled`; namespaced foreign attributes in SVG/MathML | `attribute(name, local_name, namespace, value)` | `value` is a `text` node or `null` for valueless HTML attributes |
-| Namespace / prefix | `xmlns`, `xmlns:p`, `<p:name>` | Namespaces only in foreign content | `element.namespace`, `attribute.namespace`, `local_name` | Raw qualified names stay in `name`; prefixes resolve against in-scope declarations |
+| Namespace / prefix | `xmlns`, `xmlns:p`, `<p:name>` | No namespace declarations, even in SVG/MathML foreign content; implicit HTML/SVG/MathML namespaces from HTML5 tree construction; HTML5 fixed foreign-attribute namespace adjustments (`xlink:*`, `xml:*`, `xmlns`, `xmlns:xlink`); other `xmlns*` attributes do not bind namespaces | `element.namespace`, `attribute.namespace`, `local_name` | XML: raw qualified names stay in `name`, and prefixes resolve against in-scope declarations on the document root (bantay extension). HTML: parser-assigned namespaces; HTML-namespace names are lowercased and foreign-content names get HTML5 case adjustments |
 | Text | Character data, entity references | Text, character references | `text(kind = "text", text, raw)` | `text` decoded; `raw` keeps entity source spelling |
 | CDATA | `<![CDATA[...]]>` | Recognized only in SVG/MathML foreign content; in HTML content parsed as a bogus comment and reported as a parse error | `text(kind = "cdata")` | XML and foreign content; not HTML namespace content |
 | Raw-text elements | — | `script`, `style` content is not markup | `text(kind = "raw_text")` | HTML only |
@@ -120,12 +121,17 @@ rule html_button_requires_type {
 ## Data view and resolution
 
 Selectors (`jp"..."`) **traverse** the data view, while UAST node patterns and XPath inspect the
-**raw tree**. The difference matters for YAML and TOML.
+**raw tree** unless a node pattern is applied to a synthesized TOML normalization result (see below).
+The difference matters for YAML and TOML.
 
-- **Backing raw nodes.** Every data-view node is backed by a raw UAST node at its source location.
-  Selector results are those backing raw UAST nodes (with their raw spans and raw fields). Node
-  patterns and conditions applied to a selector-bound value inspect its raw fields; resolved
-  aliases/merge keys/`$ref`s bind the raw target node.
+- **Backing raw nodes.** Data-view nodes that correspond to source constructs are backed by raw UAST
+  nodes at their source locations; selector results return those raw nodes with their raw spans and
+  raw fields. Node patterns and conditions applied to a raw-backed selector value inspect its raw
+  fields; resolved aliases/merge keys/`$ref`s bind the target node's raw backing node (or synthesized
+  TOML node when the target is synthesized). TOML normalization also
+  creates synthesized nodes with no direct raw counterpart (intermediate dotted-key mappings and the
+  array-of-tables sequence wrapper); they carry spans covering the contributing raw source and bind
+  as synthesized data-view UAST nodes, whose synthesized fields node patterns inspect.
 - **YAML anchors and aliases.** The raw tree has `anchor` fields and `alias(name)` nodes. The data
   view expands aliases to the anchored node.
 - **YAML merge keys.** A plain `<<` (or `!!merge`) key whose value is a mapping node or a sequence
@@ -142,7 +148,12 @@ Selectors (`jp"..."`) **traverse** the data view, while UAST node patterns and X
   refers to the file-level `document` node whose `body` holds all document root values.
 - **TOML normalization.** Tables, inline tables, and dotted keys become nested `mapping` nodes;
   arrays of tables become `sequence` nodes of `mapping` in the data view. Raw UAST keeps the written
-  table/key structure and `native_kind`.
+  table/key structure and `native_kind`. Intermediate mappings synthesized from dotted keys (for
+  example `a` from `a.b = 1`) and the `sequence` wrapper synthesized for repeated `[[items]]` tables
+  have no direct raw counterpart: each has a span covering the contributing raw entries/headers,
+  binds as a synthesized data-view UAST node, and is matched by node patterns against its synthesized
+  fields. Each array-of-tables item mapping is backed by its raw table mapping. Selecting a
+  raw-backed parent mapping observes the written keys.
 - **Duplicate keys.** Preserved as separate `entry` nodes in the raw tree. JSON and YAML duplicate
   keys produce parse diagnostics but the document is still evaluated; the data view resolves member
   lookup with last-wins semantics. TOML forbids duplicate keys, so a TOML duplicate is a syntax
@@ -163,8 +174,9 @@ Selectors (`jp"..."`) **traverse** the data view, while UAST node patterns and X
 
 ## JSONPath selectors (`jp"..."`)
 
-`jp"..."` selectors use RFC 9535 JSONPath semantics plus a small, closed set of key extensions.
-Selector bodies are single-line; only `\"` is recognized by the DSL lexer as an escape, so prefer
+`jp"..."` selectors use RFC 9535 JSONPath semantics plus a small, closed subset of JSONPath Plus
+extensions (`~`, `@property`, and `@path`), with the bantay alias `@key` for `@property`. Selector
+bodies are single-line; only `\"` is recognized by the DSL lexer as an escape, so prefer
 single-quoted strings inside selector bodies.
 
 ### RFC 9535 base
@@ -180,11 +192,11 @@ single-quoted strings inside selector bodies.
 | Filter | `$.paths.*[?@.operationId]`, `$[?@.price < 10]` | Select children satisfying a filter expression |
 | Functions | `match(@.name, '[a-z]+')`, `search(...)`, `length(...)`, `count(...)`, `value(...)` | RFC 9535 function extensions usable in filters; `match` is whole-string over RFC 9485 I-Regexp (no `^`/`$` anchors; those are literal characters) |
 
-### Key extensions
+### Supported JSONPath Plus extensions
 
 | Extension | Example | Meaning |
 | --- | --- | --- |
-| `~` property-name selector | `jp"$.paths.*~"` | Returns key nodes (scalar nodes with the key's span) instead of values |
+| `~` property-name selector | `jp"$.paths.*~"` | Returns each entry's key node instead of its value: `scalar` nodes for scalar keys (with the key's span), or `unknown` key nodes for complex YAML keys |
 | `@property` (bantay alias `@key`) | `jp"$.paths.*[?(@property == 'get')]"` | In a filter, the current member name (or array index as text); `@key` is a bantay alias, not a JSONPath Plus variable |
 | `@path` | `jp"$..*[?(@path == \"$['info']['title']\")]"` | Normalized JSONPath of the current node |
 
@@ -197,16 +209,20 @@ sandbox/custom functions or script expressions. Unsupported syntax is a rule val
 - **Subject.** At top level the subject is the document subject (each YAML document root value, or
   the single root value for JSON/TOML). Inside `$x <: jp"..."` the subject is `$x`; `$` refers to
   `$x`.
-- **Matches.** Selected nodes are returned in document order as backing raw UAST nodes with spans.
-  `as $x` binds each node in turn; a selector that matches nothing does not match. Conditions and
-  node patterns on a selector-bound value inspect raw fields (aliases, `<<`, duplicate entries, and
-  `$ref` mappings remain visible; resolved aliases/merge keys/`$ref`s bind the raw target node).
-- **Keys.** `~` returns scalar key nodes whose `value`/`raw` is the key text and whose span covers
-  the key.
+- **Matches.** Selected nodes are returned in document order as UAST nodes with spans. A data-view
+  node backed by a raw node binds that raw UAST node; a synthesized TOML normalization node binds as
+  a synthesized data-view node. `as $x` binds each node in turn; a selector that matches nothing
+  does not match. Conditions and node patterns on a raw-backed selector value inspect raw fields
+  (aliases, `<<`, duplicate entries, and `$ref` mappings remain visible; resolved
+  aliases/merge keys/`$ref`s bind the target's raw backing node, or a synthesized TOML node when the
+  target is synthesized); on a synthesized node they inspect the synthesized data-view fields.
+- **Keys.** `~` returns each entry's key node: scalar keys yield `scalar` nodes whose `value`/`raw`
+  is the key text and whose span covers the key; complex YAML keys yield their `unknown` key node.
 - **Missing members.** Select the parent and negate a child selector:
   `! $operation <: jp"$.summary"`.
 - **Data view.** Selectors traverse the resolved data view (anchors/merge keys expanded, TOML
-  normalized, `$ref` resolved only with `resolve_refs = true`) and return the backing raw nodes.
+  normalized, `$ref` resolved only with `resolve_refs = true`) and return raw-backed or synthesized
+  data-view UAST nodes with spans.
 
 Example: every Compose service must declare an image:
 
@@ -236,19 +252,24 @@ selector subject: the `document` node at top level, or `$x` inside `$x <: xp"...
   `<=`, `>`, `>=`, `+`, `-`, `*`, `div`, `mod`, `|`.
 - **Functions:** `string`, `string-length`, `contains`, `starts-with`, `substring`,
   `substring-before`, `substring-after`, `normalize-space`, `concat`, `translate`, `not`, `count`,
-  `name`, `local-name`, `position`, `last`, `boolean`, `number`, `true`, `false`.
+  `name`, `local-name`, `namespace-uri`, `position`, `last`, `boolean`, `number`, `true`, `false`.
 - Not supported in v0.1.0: XPath 2.0/3.x features, variables, extension functions, and CSS
   selectors.
 
-**Namespaces and HTML.** Namespace prefixes in XPath resolve against in-scope declarations on the
+**XML namespaces.** In XML, XPath namespace prefixes resolve against in-scope declarations on the
 **document root** (a bantay extension; XPath 1.0 uses the expression context's namespace
 declarations). A prefix that is not declared at the document root is an error; use `local-name()`
-or `namespace-uri()` for locally declared namespaces. In HTML, HTML-namespace tag and attribute
-names are lowercased and the HTML5 parser's recovered tree (including elements implied by omitted
-start tags) is present, so `//img[not(@alt)]` matches images anywhere in the parsed tree; SVG/MathML
-foreign content follows HTML5 case-adjustment and CDATA rules. HTML5 parse errors report diagnostics
-but rules still evaluate the recovered tree. XPath attribute results are `attribute` UAST nodes with
-spans; text and comment results are `text` and `comment` nodes.
+or `namespace-uri()` for locally declared namespaces.
+
+**HTML.** The HTML syntax does not support namespace declarations, even in SVG/MathML foreign
+elements; `xmlns` and `xmlns:*` attributes never declare namespaces or bind XPath prefixes.
+Namespace prefixes are therefore errors in HTML selectors; elements receive their HTML, SVG, or
+MathML namespaces only from HTML5 tree construction (with HTML-namespace tag and attribute names
+lowercased, fixed foreign-attribute namespaces, and HTML5 case-adjustment and CDATA rules in
+foreign content). The HTML5 parser's recovered tree, including elements implied by omitted start
+tags, is what XPath sees, so `//img[not(@alt)]` matches images anywhere in the parsed tree. HTML5
+parse errors report diagnostics but rules still evaluate the recovered tree. XPath attribute results
+are `attribute` UAST nodes with spans; text and comment results are `text` and `comment` nodes.
 
 ## Limitations in v0.1.0
 
@@ -264,7 +285,9 @@ spans; text and comment results are `text` and `comment` nodes.
   `scalar`).
 - HTML is parsed with HTML5 tree construction (error recovery, implied elements from omitted start
   tags, void elements, raw text, foreign-content rules), not XML; parse errors are diagnostics and
-  the recovered tree is what XPath sees. XML strictness is not applied to HTML.
+  the recovered tree is what XPath sees. HTML has no namespace declarations, even in SVG/MathML
+  foreign content, so `xmlns*` attributes do not bind XPath prefixes. XML strictness is not applied
+  to HTML.
 - CSS selectors and XSD/RELAX NG/Schematron validation are future work.
 - `[[schemas]]` applies to JSON/YAML/TOML files; markup validation requires rule-level XPath/node
   patterns in v0.1.0.

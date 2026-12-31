@@ -67,9 +67,9 @@ layout_item    ::= "require" PATH_PATTERN ("message" "=" STRING)? ;
 
 `level = "off"` disables the rule; it is normally set in `bantay.toml` rather than in the rule file.
 `languages`, `profile`, and `resolve_refs` are invalid on `files` and `layout` rules. File conventions
-and layout rules are language-agnostic and select paths with path patterns. `languages` on a
-`pattern` rule must resolve to a single family; `profile` and `resolve_refs` are invalid on
-code-family and markup-family rules.
+and layout rules are language-agnostic and select paths with path patterns. A `pattern` rule's
+non-empty effective languages must belong to a single family; `profile` and `resolve_refs` are
+invalid on code-family and markup-family rules.
 
 ## Pattern grammar
 
@@ -114,9 +114,11 @@ primary        ::= "not" primary
 
 node_pattern   ::= IDENT "(" (field ("," field)*)? ","? ")" ;
 field          ::= field_name "=" pattern ;
+field_name     ::= IDENT | KEYWORD ;
 
 schema_pattern ::= "schema" "(" named_arg ("," named_arg)* ","? ")" ;
 named_arg      ::= arg_name "=" value ;
+arg_name       ::= IDENT | KEYWORD ;
 
 snippet        ::= SNIPPET | LANGUAGE_SNIPPET ;
 regex_pattern  ::= REGEX ("(" (METAVAR ("," METAVAR)*)? ")")? ;
@@ -133,12 +135,15 @@ named_args     ::= named_arg ("," named_arg)* ","? ;
   `program(...)`, `range(...)`, and `schema(...)`. Node kinds and fields are defined in
   [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST). `program(...)` is the code root
   node pattern; `document(...)` is an ordinary node pattern for the document root.
-- **Field names and named-argument keys are contextual identifiers.** They are UAST field names or
-  built-in argument names, not user-defined identifiers; spellings that are reserved keywords are
-  accepted in these positions (`pattern`, `entries`, `raw`, `language`, `test`, `file`, and so on).
-  Keywords remain reserved for user-defined identifiers such as rule IDs and metavariable/capture
-  names. Rule IDs, path capture names, and metavariable names that match a keyword are validation
-  errors.
+- **Field names and named-argument keys are contextual identifiers.** `field_name`, `arg_name`, and
+  named-argument keys accept any `IDENT` or `KEYWORD` token, where `KEYWORD` is any active or
+  future-reserved keyword from [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords).
+  UAST field names and built-in argument names are not user-defined identifiers; keyword spellings
+  (`pattern`, and so on) and ordinary contextual identifiers (`entries`, `raw`, `language`, `test`,
+  `file`, and so on) are accepted in these positions. Active and future-reserved keywords remain
+  reserved for user-defined identifiers: rule IDs, path capture names, and metavariable names that
+  match one are validation errors. The contextual-only words (`file`, `entries`, `raw`, `language`,
+  `test`) are not reserved keywords, but avoid using them as rule IDs.
 - `as` binds a named metavariable only. `$_` and `$...` are patterns (anonymous and spread
   metavariables); they cannot be bound with `as`, assigned, or listed as regex captures.
 - `list_pattern` lists may contain any pattern (ordered list pattern); `list_literal` lists in value
@@ -151,8 +156,9 @@ named_args     ::= named_arg ("," named_arg)* ","? ;
   (`rust`, `typescript`, `javascript`).
 - `schema(file = p"...", dialect = "...")` is a built-in pattern valid only in data-family rules;
   `file` is required, `dialect` is optional (`"2020-12"`, `"draft-07"`, or `"draft-04"`).
-- Rewrite replacements are limited to a snippet, a metavariable bound to a snippet/text, or `.`
-  (delete). Other replacement forms are invalid.
+- Rewrite replacements are limited to a snippet (backtick or language-tagged), a metavariable bound
+  to a snippet/text, or `.` (delete). A bare backtick replacement is invalid when the rule's
+  effective language set has more than one code language. Other replacement forms are invalid.
 - `sequential` is allowed only as the top-level pattern.
 
 ## Conditions grammar
@@ -191,7 +197,8 @@ diagnostic_call ::= "register_diagnostic" "(" (named_arg ("," named_arg)*)? ","?
 
 ### Language families and effective languages
 
-Every `pattern` rule belongs to exactly one family:
+A `pattern` rule's family is determined by its effective languages; when the effective language set
+is non-empty, all of its languages belong to exactly one family:
 
 | Family | Languages | Allowed primitives |
 | --- | --- | --- |
@@ -207,20 +214,23 @@ Every `pattern` rule belongs to exactly one family:
   When the rule declares `languages`, every declared language must be compatible with the profile
   (otherwise a validation error), and the effective languages are the declared languages intersected
   with config `languages`.
-- If the effective language set is empty, the rule is skipped. This is not an error.
-- Every effective language must belong to the same family. Mixing languages from different families
-  is a validation error; rules that omit `languages` therefore require a configuration restricted to
-  one family (or a `profile`).
-- Selectors, snippets, schema predicates, profiles, and fixes are validated against the rule family
-  as described above.
+- If the effective language set is empty, the rule is skipped. This is not an error. Structural and
+  metadata validation still run, but family-specific and snippet-language checks are applied only
+  when the effective set is non-empty.
+- When the effective language set is non-empty, every effective language must belong to the same
+  family. Mixing languages from different families is a validation error; rules that omit `languages`
+  therefore require a configuration restricted to one family (or a `profile`).
+- When the effective language set is non-empty, selectors, snippets, schema predicates, profiles,
+  and fixes are validated against the rule family as described above. `level = "off"` rules still
+  undergo validation.
 
 ### Code rules (`pattern`, code family)
 
-- **Snippets.** A **bare backtick snippet** is valid only when the effective language set contains
-  exactly one code language. Rules targeting several code languages must use language-tagged
-  snippets (`typescript"..."`) and/or UAST node patterns. A language-tagged snippet matches only
-  files of its tagged language; its language must be in the effective language set. Snippets are not
-  valid in data or markup rules.
+- **Snippets.** A **bare backtick snippet** is valid only when the effective language set is
+  non-empty and contains exactly one code language. Rules targeting several effective code languages
+  must use language-tagged snippets (`typescript"..."`) and/or UAST node patterns. A language-tagged
+  snippet matches only files of its tagged language; when the effective language set is non-empty,
+  its language must be in that set. Snippets are not valid in data or markup rules.
 - **Matching.** The top-level pattern is tested against every UAST node of the file in top-down,
   source order. A match succeeds when the pattern matches and all `where` conditions hold. Use
   `program(...)` or `contains`/`within` when a pattern must match the whole file or a relationship
@@ -231,10 +241,13 @@ Every `pattern` rule belongs to exactly one family:
   without a diagnostic report nothing.
 - **Fixes.** `=>` rewrites the matched source span with the replacement snippet (or a metavariable
   bound to a snippet/text). `=> .` deletes the matched span. `fix_kind` (`"safe"` or `"unsafe"`,
-  default `"unsafe"`) describes the fix's safety. In a single-language rule, the replacement may be
-  a bare backtick snippet. In a multi-language rule, rewrites must use a language-tagged snippet and
-  apply only when the file's language matches the tag; the recommended form is one language arm per
-  target language (see [Rules](https://github.com/karlrobeck/bantay/wiki/Language-Rules)).
+  default `"unsafe"`) describes the fix's safety. In a single-language rule (one effective code
+  language), the replacement may be a bare backtick snippet. In a multi-language rule (more than one
+  effective code language), a bare backtick snippet replacement is a validation error; use a
+  language-tagged snippet, a metavariable bound to a snippet/text, or `.` (delete). A
+  language-tagged replacement applies only when the file's language matches the tag; the recommended
+  form is one language arm per target language (see
+  [Rules](https://github.com/karlrobeck/bantay/wiki/Language-Rules)).
 - **Scoping.** Metavariables are scoped to the whole rule. A metavariable retains its first binding;
   reusing it requires the same value. `bubble { ... }` creates a fresh scope, and
   `bubble($x, ...) { ... }` lets listed metavariables keep their outer bindings. Captures from path
@@ -268,22 +281,27 @@ Every `pattern` rule belongs to exactly one family:
   node. Full dialect rules are in
   [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats).
 - **Data view and raw nodes.** Selectors traverse the data view: YAML anchors/aliases/merge keys
-  are expanded and TOML tables/dotted keys are normalized into `mapping`/`sequence`/`scalar`. Every
-  selected result is a backing raw UAST node at its source location; node patterns and conditions
-  on a selector-bound value inspect its raw fields (aliases, `<<`, duplicate entries, and `$ref`
-  mappings remain visible on the raw nodes; a resolved alias/merge/`$ref` value binds the raw target
-  node). `$document` and top-level node patterns also operate on the raw tree. When
-  `resolve_refs = true`, `$ref` mappings are resolved in the data view (internal JSON Pointer and
-  repo-relative file references; external/remote refs and escapes outside the repository root are
-  errors; cycles are reported and left unresolved).
+  are expanded and TOML tables/dotted keys are normalized into `mapping`/`sequence`/`scalar`.
+  Selector results are UAST nodes with spans. When a data-view node is backed by a raw UAST node,
+  the selector binds that raw node and node patterns and conditions on it inspect its raw fields
+  (aliases, `<<`, duplicate entries, and `$ref` mappings remain visible; a resolved
+  alias/merge/`$ref` value binds the target's raw backing node, or a synthesized TOML node when the
+  target is synthesized). TOML normalization can synthesize nodes with
+  no direct raw counterpart (intermediate dotted-key mappings and the array-of-tables sequence
+  wrapper); those bind as synthesized data-view nodes whose spans cover the contributing source, and
+  node patterns inspect their synthesized fields. `$document` and top-level node patterns operate on
+  the raw tree. When `resolve_refs = true`, `$ref` mappings are resolved in the data view (internal
+  JSON Pointer and repo-relative file references; external/remote refs and escapes outside the
+  repository root are errors; cycles are reported and left unresolved).
 - **Profiles.** `profile = <id>` restricts the rule to documents detected as that profile on a
   per-document basis (YAML multi-document files are tested per document). Profiles only detect and
   gate; they do not bundle schemas or rules. Detection rules and compatible languages are in
   [Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles).
 - **Diagnostics.** Document rules report with `register_diagnostic(span = <node>, message = "...",
   severity = "...")`. `span` must be a metavariable bound to a document UAST node (including
-  selector results, `document`, `element`, `attribute`, `scalar`, `scalar` key nodes from `~`,
-  etc.). A document rule must contain at least one `register_diagnostic` call.
+  selector results, synthesized TOML normalization nodes, `document`, `element`, `attribute`,
+  `scalar`, `~` key nodes, etc.). A document rule must contain at least one
+  `register_diagnostic` call.
 - **Schema predicate.** `schema(file = p"...", dialect = "...")` matches a data node when it
   validates against the repository-local JSON Schema file. `file` is required; `dialect` is
   `"2020-12"`, `"draft-07"`, or `"draft-04"` and defaults to the schema's `$schema` dialect, else
@@ -321,46 +339,56 @@ Every `pattern` rule belongs to exactly one family:
 
 ## Validation errors
 
-Rule files are validated before evaluation. This list is exhaustive for v0.1.0; the validator
-rejects:
+Rule files are validated before evaluation. Disabled (`level = "off"`) rules are still validated.
+Rules whose effective language set is empty are skipped: structural and metadata validation still
+run, while family-specific and snippet-language checks apply only when the effective set is
+non-empty. This list, together with the lexical errors in
+[Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens) and the grammar restrictions
+above, is exhaustive for v0.1.0; the validator rejects:
 
 - a file with zero or more than one `rule` declaration, or a duplicate rule ID in a rulebase;
-- unknown metadata keys, unknown language or profile identifiers, or wrong value types;
+- unknown metadata keys, unknown language or profile identifiers, or wrong metadata/value types;
 - more than one rule body, or none;
 - `languages`, `profile`, or `resolve_refs` on a `files` or `layout` rule, or `profile`/`resolve_refs`
-  on a code-family or markup-family rule;
-- a rule whose effective languages mix code, data, and markup families (when the effective set is
-  non-empty);
+  on a code-family or markup-family rule when the effective language set is non-empty;
+- a non-empty effective language set that mixes code, data, and markup families;
 - `profile` naming an unknown profile, or declared `languages` incompatible with the profile;
 - a `pattern` rule (code, data, or markup) with no `register_diagnostic` call, a `files` rule with
   no `register_diagnostic` call, or a `layout` rule with no `require`;
-- bare backtick snippets in a rule whose effective language set does not have exactly one code
-  language, or any snippet in a data/markup rule;
-- a language-tagged snippet whose language is not in the rule's effective language set;
-- a multi-language rewrite that lacks a language-tagged replacement;
-- a rewrite replacement that is not a snippet, a metavariable, or `.`;
-- `jp"..."` in a non-data rule, `xp"..."` in a non-markup rule, or `schema(...)` outside a
-  data-family rule;
+- with a non-empty effective language set: bare backtick snippets unless the rule is code-family
+  with exactly one effective code language, any snippet in a data/markup-family rule, or a
+  language-tagged snippet whose language is not in the effective set;
+- with a non-empty effective language set: a bare backtick snippet replacement in a multi-language
+  (more than one effective code language) rule;
+- a rewrite replacement that is not a snippet, a metavariable bound to a snippet/text, or `.`;
+- with a non-empty effective language set: `jp"..."` in a non-data rule, `xp"..."` in a non-markup
+  rule, or `schema(...)` outside a data-family rule;
 - `schema(...)` in a condition position or `register_diagnostic(...)` in a pattern position;
 - a `schema(...)` call missing `file`, with unknown arguments, an unsupported dialect, a missing or
   invalid schema file, a remote schema reference, or a schema `$ref` escaping the repository root;
 - `sequential` anywhere except the top-level pattern;
 - `span` in a file/layout rule, `path` in a code/data/markup rule, or both on one diagnostic call;
   layout rules cannot call `register_diagnostic` at all;
-- a diagnostic call missing `span`/`path` or `message`, with unknown arguments, or with an invalid
-  severity/fix_kind value;
+- a diagnostic call missing `span`/`path` or `message`, with unknown arguments, wrong argument value
+  types, a `span` that is not a metavariable bound to a UAST node, a `path` that is not a path value
+  (`$filename` or a `p"..."` literal), or an invalid severity/fix_kind value;
 - `fix_kind` or `=>` in a file/layout rule, `=>` in a `layout` block, or `fix_kind`/`=>` in a
   data/markup-family rule;
-- `$program` in a document rule or `$document` in a code rule;
+- `$program` outside code rules or `$document` outside data/markup-family rules (both are invalid in
+  file and layout rules);
 - `$bantay_*` metavariable names;
-- a keyword used as a rule ID, capture name, or metavariable name (keyword spellings are allowed
-  only in field-name and named-argument positions);
+- an active or future-reserved keyword used as a rule ID, path capture name, or metavariable name
+  (contextual-only identifiers such as `file` and `entries` are not reserved; keyword spellings are
+  allowed in field-name and named-argument positions);
 - captures inside a `layout` `require` path pattern;
-- invalid path patterns (empty, absolute, `.`/`..` segments, duplicate `/`; unknown path-pattern
-  escapes are lexical errors);
+- invalid path patterns (empty, absolute, leading or trailing `/`, `.`/`..` segments, duplicate `/`,
+  invalid capture names not matching `[a-z_][a-z0-9_]*` or matching a reserved keyword, invalid
+  `{a,b}` alternations with empty alternatives or non-literal contents; unknown path-pattern escapes
+  are lexical errors);
 - invalid selectors (malformed JSONPath/XPath, unsupported JSONPath extensions, invalid XPath subset
-  features, undeclared namespace prefixes against the document root);
+  features, undeclared namespace prefixes against the XML document root, or namespace prefixes in
+  HTML, which has no namespace declarations);
 - a regex capture list whose length differs from the number of capturing groups in the regex;
 - unknown keywords, tokens, UAST node kinds, or fields (UAST fields are checked against
   [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST); unknown fields are rejected even
-  when the field name is a contextual keyword spelling).
+  when the field name is a contextual identifier spelling).

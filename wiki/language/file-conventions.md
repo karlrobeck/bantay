@@ -21,7 +21,8 @@ Typical conventions:
   filesystems.
 - `.git/` is always skipped. When the root is inside a Git worktree, Git-ignored paths are skipped.
   Hidden files and directories are included unless excluded.
-- Configuration `include` and `exclude` globs filter entries for both rule families (see
+- Configuration `include` and `exclude` globs filter repository entries for every rule kind
+  (`pattern`, `files`, and `layout`) and for `[[schemas]]` mappings (see
   [Rulebase and configuration](https://github.com/karlrobeck/bantay/wiki/Reference-Rulebase)).
 - Entries are processed in ascending lexicographic path order.
 - `files` selects **files only**. `layout` `require` statements match **files or directories**.
@@ -48,8 +49,8 @@ Rules for path patterns:
 - A pattern is matched against the **entire** repository-relative path.
 - Pattern text cannot be empty, and cannot contain a leading or trailing `/`, empty segments (`//`),
   or `.` / `..` segments.
-- Capture names match `[a-z_][a-z0-9_]*`, must not be reserved keywords, and bind metavariables of
-  the same name (`$name`).
+- Capture names match `[a-z_][a-z0-9_]*`, must not be active or future-reserved keywords, and bind
+  metavariables of the same name (`$name`).
 - A capture never crosses `/` or `.`, so `{feature}` in `{feature}.{type}.{ext}` matches exactly
   one dot-delimited component of the file name.
 - Repeating a capture name is a **backreference**: the later occurrence must match the same text.

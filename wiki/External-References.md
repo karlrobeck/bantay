@@ -25,6 +25,7 @@ documentation accuracy review (issue #7).
 ## TOML
 
 - [TOML v1.0.0](https://toml.io/en/v1.0.0)
+- [Taplo](https://taplo.tamasfe.dev/)
 - [Taplo validation docs](https://github.com/tamasfe/taplo/blob/08f343be02ce1b20296470396a42f0fa47820449/site/site/cli/usage/validation.md)
 
 ## XML, XPath, and HTML
@@ -32,14 +33,17 @@ documentation accuracy review (issue #7).
 - [XML 1.0 Fifth Edition](https://www.w3.org/TR/xml/)
 - [Namespaces in XML 1.0](https://www.w3.org/TR/xml-names/)
 - [XPath 1.0](https://www.w3.org/TR/1999/REC-xpath-19991116/)
+- [ISO Schematron](https://schematron.com/document/2760.html)
 - [WHATWG HTML Living Standard: Syntax](https://html.spec.whatwg.org/multipage/syntax.html)
 - [WHATWG HTML Living Standard: Parsing](https://html.spec.whatwg.org/multipage/parsing.html)
 - [WHATWG HTML: Interactions with XPath and XSLT](https://html.spec.whatwg.org/multipage/infrastructure.html#xpath-1.0-processors)
+- [WHATWG: HTML vs. XHTML](https://wiki.whatwg.org/wiki/HTML_vs._XHTML)
 
 ## Rust
 
 - [Rust Reference: Keywords](https://doc.rust-lang.org/stable/reference/keywords.html)
 - [Rust Reference: Functions](https://doc.rust-lang.org/stable/reference/items/functions.html)
+- [Rust Reference: External blocks](https://doc.rust-lang.org/stable/reference/items/external-blocks.html)
 - [Rust Reference: Syntax index](https://doc.rust-lang.org/stable/reference/syntax-index.html)
 - [Rust Reference: Grammar summary](https://doc.rust-lang.org/stable/reference/grammar.html)
 
@@ -67,6 +71,7 @@ documentation accuracy review (issue #7).
 - [Announcing OpenAPI v3.2](https://www.openapis.org/blog/2025/09/23/announcing-openapi-v3-2)
 - [OpenAPI 3.0 schema.yaml](https://github.com/OAI/OpenAPI-Specification/blob/4e9d2b3ec859beef08309c414f895c73a793b958/schemas/v3.0/schema.yaml)
 - [Upgrading from OpenAPI 3.0 to 3.1](https://learn.openapis.org/upgrading/v3.0-to-v3.1)
+- [Compose specification repository](https://github.com/compose-spec/compose-spec)
 - [Compose specification schema](https://github.com/compose-spec/compose-spec/blob/main/schema/compose-spec.json)
 - [Docker Compose application model](https://docs.docker.com/compose/intro/compose-application-model/)
 - [Docker Compose merge files](https://docs.docker.com/compose/how-tos/multiple-compose-files/merge/)
@@ -82,6 +87,7 @@ documentation accuracy review (issue #7).
 
 ## GritQL, Biome, and prior art
 
+- [GritQL overview](https://docs.grit.io/language/overview)
 - [GritQL syntax reference](https://docs.grit.io/language/syntax)
 - [GritQL conditions](https://docs.grit.io/language/conditions)
 - [GritQL pattern modifiers](https://docs.grit.io/language/modifiers)
@@ -95,6 +101,8 @@ documentation accuracy review (issue #7).
 - [Semgrep writing rules](https://docs.semgrep.dev/writing-rules/overview)
 - [ast-grep rule configuration](https://ast-grep.github.io/guide/rule-config.html)
 - [Tree-sitter](https://tree-sitter.github.io/tree-sitter/)
+- [Spectral rules](https://github.com/stoplightio/spectral/blob/develop/docs/guides/4a-rules.md)
+- [Redocly configurable rules](https://redocly.com/docs/cli/rules/configurable-rules)
 
 ## GitHub documentation
 
