@@ -4,6 +4,11 @@
 //! Document UAST catalogue (data and markup). Every documented field is matchable in node patterns;
 //! envelope `native_kind` metadata is not a field of core nodes, while `unknown` exposes
 //! `native_kind`, `text`, and `children` as ordinary fields.
+//!
+//! `attribute` is shared by code (attributes/decorators) and markup (element attributes) with
+//! different documented fields. For pattern validation and field lookup, `Kind::Attribute`
+//! exposes the union of both field sets; [`crate::features::uast::node::NodeBuilder`] enforces the
+//! per-language-family required and forbidden fields when constructing an `attribute` node.
 
 use std::fmt;
 
@@ -26,16 +31,21 @@ pub enum FieldShape {
     Boolean,
 }
 
-impl fmt::Display for FieldShape {
+/// Allowed node kinds for a node or node-list field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KindConstraint {
+    /// Any catalogue node kind.
+    Any,
+    /// Only the listed catalogue kind.
+    Only(Kind),
+}
+
+impl fmt::Display for KindConstraint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Node => "node",
-            Self::NodeList => "list<node>",
-            Self::String => "string",
-            Self::StringList => "list<string>",
-            Self::Number => "number",
-            Self::Boolean => "boolean",
-        })
+        match self {
+            Self::Any => f.write_str("node"),
+            Self::Only(kind) => f.write_str(kind.as_str()),
+        }
     }
 }
 
@@ -45,6 +55,7 @@ pub struct FieldInfo {
     pub(crate) name: &'static str,
     pub(crate) shape: FieldShape,
     pub(crate) nullable: bool,
+    pub(crate) kind_constraint: KindConstraint,
 }
 
 impl FieldInfo {
@@ -62,15 +73,42 @@ impl FieldInfo {
     pub const fn nullable(self) -> bool {
         self.nullable
     }
-}
 
-impl fmt::Display for FieldInfo {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}: {}", self.name, self.shape)?;
+    /// Returns the allowed node kind for node and node-list fields.
+    pub const fn kind_constraint(self) -> KindConstraint {
+        self.kind_constraint
+    }
+
+    pub(crate) fn write_type(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.shape {
+            FieldShape::Node => write!(f, "{}", self.kind_constraint)?,
+            FieldShape::NodeList => write!(f, "list<{}>", self.kind_constraint)?,
+            shape => write!(f, "{shape}")?,
+        }
         if self.nullable {
             f.write_str(" | null")?;
         }
         Ok(())
+    }
+}
+
+impl fmt::Display for FieldInfo {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}: ", self.name)?;
+        self.write_type(f)
+    }
+}
+
+impl fmt::Display for FieldShape {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Node => "node",
+            Self::NodeList => "list<node>",
+            Self::String => "string",
+            Self::StringList => "list<string>",
+            Self::Number => "number",
+            Self::Boolean => "boolean",
+        })
     }
 }
 
@@ -130,6 +168,7 @@ macro_rules! req {
             name: $name,
             shape: FieldShape::$shape,
             nullable: false,
+            kind_constraint: KindConstraint::Any,
         }
     };
 }
@@ -140,14 +179,45 @@ macro_rules! opt {
             name: $name,
             shape: FieldShape::$shape,
             nullable: true,
+            kind_constraint: KindConstraint::Any,
         }
     };
 }
 
-// `attribute` is shared by code (attributes/decorators) and markup (element attributes) with
-// different documented fields. The registry exposes the union so both field sets remain valid
-// node-pattern fields; family-exclusive fields are nullable so either family can omit the other.
-#[allow(clippy::too_many_lines)]
+macro_rules! req_kind {
+    ($name:literal, $kind:ident) => {
+        FieldInfo {
+            name: $name,
+            shape: FieldShape::Node,
+            nullable: false,
+            kind_constraint: KindConstraint::Only(Kind::$kind),
+        }
+    };
+}
+
+macro_rules! opt_kind {
+    ($name:literal, $kind:ident) => {
+        FieldInfo {
+            name: $name,
+            shape: FieldShape::Node,
+            nullable: true,
+            kind_constraint: KindConstraint::Only(Kind::$kind),
+        }
+    };
+}
+
+macro_rules! req_list {
+    ($name:literal, $kind:ident) => {
+        FieldInfo {
+            name: $name,
+            shape: FieldShape::NodeList,
+            nullable: false,
+            kind_constraint: KindConstraint::Only(Kind::$kind),
+        }
+    };
+}
+
+#[expect(clippy::too_many_lines, reason = "exhaustive UAST 0.2 catalogue")]
 const fn fields_for(kind: Kind) -> &'static [FieldInfo] {
     match kind {
         // Structure and roots (program and document share the root shape).
@@ -155,7 +225,7 @@ const fn fields_for(kind: Kind) -> &'static [FieldInfo] {
             req!("path", String),
             req!("language", String),
             req!("body", NodeList),
-            req!("comments", NodeList),
+            req_list!("comments", Comment),
         ],
         Kind::Block => &[req!("body", NodeList)],
         Kind::Comment => &[req!("kind", String), req!("text", String)],
@@ -167,19 +237,19 @@ const fn fields_for(kind: Kind) -> &'static [FieldInfo] {
 
         // Declarations.
         Kind::FunctionDefinition => &[
-            opt!("name", Node),
-            req!("parameters", NodeList),
+            opt_kind!("name", Identifier),
+            req_list!("parameters", Parameter),
             opt!("body", Node),
             opt!("return_type", Node),
-            req!("type_parameters", NodeList),
-            req!("attributes", NodeList),
+            req_list!("type_parameters", TypeParameter),
+            req_list!("attributes", Attribute),
             opt!("visibility", String),
             req!("async", Boolean),
             req!("generator", Boolean),
             req!("style", String),
         ],
         Kind::LambdaExpression => &[
-            req!("parameters", NodeList),
+            req_list!("parameters", Parameter),
             req!("body", Node),
             req!("async", Boolean),
             opt!("return_type", Node),
@@ -193,46 +263,46 @@ const fn fields_for(kind: Kind) -> &'static [FieldInfo] {
             req!("receiver", Boolean),
         ],
         Kind::ClassDefinition => &[
-            opt!("name", Node),
-            req!("type_parameters", NodeList),
+            opt_kind!("name", Identifier),
+            req_list!("type_parameters", TypeParameter),
             opt!("extends", Node),
             req!("implements", NodeList),
             req!("body", NodeList),
-            req!("attributes", NodeList),
+            req_list!("attributes", Attribute),
             opt!("visibility", String),
         ],
         Kind::InterfaceDefinition => &[
-            opt!("name", Node),
-            req!("type_parameters", NodeList),
+            opt_kind!("name", Identifier),
+            req_list!("type_parameters", TypeParameter),
             req!("extends", NodeList),
             req!("body", NodeList),
-            req!("attributes", NodeList),
+            req_list!("attributes", Attribute),
             opt!("visibility", String),
         ],
         Kind::StructDefinition => &[
-            opt!("name", Node),
-            req!("type_parameters", NodeList),
-            req!("fields", NodeList),
-            req!("attributes", NodeList),
+            opt_kind!("name", Identifier),
+            req_list!("type_parameters", TypeParameter),
+            req_list!("fields", FieldDefinition),
+            req_list!("attributes", Attribute),
             opt!("visibility", String),
         ],
         Kind::EnumDefinition => &[
-            opt!("name", Node),
-            req!("type_parameters", NodeList),
-            req!("members", NodeList),
-            req!("attributes", NodeList),
+            opt_kind!("name", Identifier),
+            req_list!("type_parameters", TypeParameter),
+            req_list!("members", EnumMember),
+            req_list!("attributes", Attribute),
             opt!("visibility", String),
         ],
         Kind::EnumMember => &[
-            req!("name", Node),
+            req_kind!("name", Identifier),
             opt!("value", Node),
-            req!("attributes", NodeList),
+            req_list!("attributes", Attribute),
         ],
         Kind::TypeAlias => &[
-            opt!("name", Node),
-            req!("type_parameters", NodeList),
+            opt_kind!("name", Identifier),
+            req_list!("type_parameters", TypeParameter),
             opt!("type", Node),
-            req!("attributes", NodeList),
+            req_list!("attributes", Attribute),
             opt!("visibility", String),
         ],
         Kind::VariableDeclaration => &[
@@ -241,19 +311,19 @@ const fn fields_for(kind: Kind) -> &'static [FieldInfo] {
             opt!("value", Node),
             req!("kind", String),
             req!("mutable", Boolean),
-            req!("attributes", NodeList),
+            req_list!("attributes", Attribute),
             opt!("visibility", String),
         ],
         Kind::FieldDefinition => &[
-            req!("name", Node),
+            req_kind!("name", Identifier),
             opt!("type", Node),
             opt!("value", Node),
-            req!("attributes", NodeList),
+            req_list!("attributes", Attribute),
             opt!("visibility", String),
         ],
         Kind::ImportStatement => &[
             req!("source", String),
-            req!("specifiers", NodeList),
+            req_list!("specifiers", ImportSpecifier),
             req!("type_only", Boolean),
         ],
         Kind::ImportSpecifier => &[req!("name", String), opt!("alias", String)],
@@ -264,29 +334,31 @@ const fn fields_for(kind: Kind) -> &'static [FieldInfo] {
             req!("default", Boolean),
         ],
         Kind::ModuleDefinition => &[
-            req!("name", Node),
-            opt!("body", Node),
+            req_kind!("name", Identifier),
+            opt_kind!("body", Block),
             opt!("visibility", String),
         ],
+        // The code/markup field union is validated per language family by `NodeBuilder`.
         Kind::Attribute => &[
             req!("name", String),
             opt!("arguments", String),
             opt!("syntax", String),
             opt!("local_name", String),
             opt!("namespace", String),
-            opt!("value", Node),
+            opt_kind!("value", Text),
         ],
 
         // Types.
         Kind::TypeReference => &[req!("name", String), req!("type_arguments", NodeList)],
-        Kind::UnionType | Kind::IntersectionType | Kind::ObjectType => &[req!("members", NodeList)],
+        Kind::UnionType | Kind::IntersectionType => &[req!("members", NodeList)],
+        Kind::ObjectType => &[req_list!("members", FieldDefinition)],
         Kind::FunctionType => &[req!("parameters", NodeList), req!("return_type", Node)],
         Kind::LiteralType => &[req!("value", String)],
         Kind::TupleType | Kind::ArrayLiteral | Kind::TuplePattern | Kind::ArrayPattern => {
             &[req!("elements", NodeList)]
         }
         Kind::TypeParameter => &[
-            req!("name", Node),
+            req_kind!("name", Identifier),
             req!("bounds", NodeList),
             opt!("default", Node),
         ],
@@ -301,7 +373,7 @@ const fn fields_for(kind: Kind) -> &'static [FieldInfo] {
             req!("consequent", Node),
             opt!("alternate", Node),
         ],
-        Kind::MatchExpression => &[req!("subject", Node), req!("arms", NodeList)],
+        Kind::MatchExpression => &[req!("subject", Node), req_list!("arms", MatchArm)],
         Kind::MatchArm => &[
             req!("pattern", Node),
             opt!("guard", Node),
@@ -315,15 +387,15 @@ const fn fields_for(kind: Kind) -> &'static [FieldInfo] {
             opt!("update", Node),
             opt!("pattern", Node),
             opt!("iterable", Node),
-            req!("body", Node),
+            req_kind!("body", Block),
         ],
-        Kind::BreakStatement | Kind::ContinueStatement => &[opt!("label", Node)],
+        Kind::BreakStatement | Kind::ContinueStatement => &[opt_kind!("label", Identifier)],
         Kind::TryStatement => &[
-            req!("body", Node),
-            opt!("handler", Node),
-            opt!("finalizer", Node),
+            req_kind!("body", Block),
+            opt_kind!("handler", CatchClause),
+            opt_kind!("finalizer", Block),
         ],
-        Kind::CatchClause => &[opt!("parameter", Node), req!("body", Node)],
+        Kind::CatchClause => &[opt!("parameter", Node), req_kind!("body", Block)],
         Kind::ThrowStatement => &[req!("value", Node)],
         Kind::Assignment => &[
             req!("left", Node),
@@ -333,7 +405,7 @@ const fn fields_for(kind: Kind) -> &'static [FieldInfo] {
         Kind::Identifier | Kind::Alias => &[req!("name", String)],
         Kind::Literal => &[req!("kind", String), req!("value", String)],
         Kind::TemplateString => &[req!("parts", NodeList)],
-        Kind::ObjectLiteral => &[req!("properties", NodeList), opt!("type_name", String)],
+        Kind::ObjectLiteral => &[req_list!("properties", Property), opt!("type_name", String)],
         Kind::Property => &[
             req!("key", Node),
             req!("value", Node),
@@ -380,10 +452,10 @@ const fn fields_for(kind: Kind) -> &'static [FieldInfo] {
         Kind::IdentifierPattern => &[req!("name", String), req!("mutable", Boolean)],
         Kind::WildcardPattern => &[],
         Kind::LiteralPattern => &[req!("literal", Node)],
-        Kind::ObjectPattern => &[req!("properties", NodeList), opt!("rest", Node)],
+        Kind::ObjectPattern => &[req_list!("properties", Property), opt!("rest", Node)],
         Kind::StructPattern => &[
             req!("type_name", String),
-            req!("fields", NodeList),
+            req_list!("fields", Property),
             opt!("rest", Node),
         ],
         Kind::RestPattern => &[opt!("pattern", Node)],
@@ -394,18 +466,18 @@ const fn fields_for(kind: Kind) -> &'static [FieldInfo] {
             req!("type", Node),
             opt!("trait", Node),
             req!("body", NodeList),
-            req!("attributes", NodeList),
+            req_list!("attributes", Attribute),
         ],
         Kind::JsxElement => &[
             req!("tag", String),
-            req!("attributes", NodeList),
+            req_list!("attributes", JsxAttribute),
             req!("children", NodeList),
         ],
         Kind::JsxAttribute => &[req!("name", String), opt!("value", Node)],
 
         // Document UAST: data.
         Kind::Mapping => &[
-            req!("entries", NodeList),
+            req_list!("entries", Entry),
             opt!("anchor", String),
             opt!("tag", String),
         ],
@@ -428,7 +500,7 @@ const fn fields_for(kind: Kind) -> &'static [FieldInfo] {
             req!("name", String),
             req!("local_name", String),
             opt!("namespace", String),
-            req!("attributes", NodeList),
+            req_list!("attributes", Attribute),
             req!("children", NodeList),
             req!("implied", Boolean),
             req!("void", Boolean),

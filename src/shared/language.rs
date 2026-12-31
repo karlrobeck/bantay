@@ -1,5 +1,7 @@
 //! Supported language identifiers shared by configuration and UAST slices.
 
+#![cfg_attr(not(test), allow(dead_code))]
+
 use std::fmt;
 
 /// One of the eight supported bantay language IDs.
@@ -97,8 +99,8 @@ mod tests {
 
     #[test]
     fn parse_is_case_sensitive_and_rejects_unknown_ids() {
-        assert_eq!(LanguageId::parse("Rust"), None);
-        assert_eq!(LanguageId::parse("tsx"), None);
-        assert_eq!(LanguageId::parse(""), None);
+        for invalid in ["Rust", "RUST", "tsx", "jsx", " rust ", "Ts", ""] {
+            assert_eq!(LanguageId::parse(invalid), None, "accepted {invalid:?}");
+        }
     }
 }

@@ -1,6 +1,6 @@
 //! UAST node envelope, kinds, field values, and catalogue-checked builders.
 
-use crate::features::uast::catalogue::{Catalogue, FieldInfo, FieldShape};
+use crate::features::uast::catalogue::{Catalogue, FieldInfo, FieldShape, KindConstraint};
 use crate::features::uast::error::BuildError;
 use crate::shared::language::LanguageId;
 use crate::shared::span::Span;
@@ -357,8 +357,33 @@ pub struct NodeBuilder {
 
 impl NodeBuilder {
     /// Sets the optional source parser node kind metadata.
+    ///
+    /// For `unknown` nodes the matchable `native_kind` field is populated from the envelope value
+    /// when it has not been set separately.
     pub fn native_kind(mut self, native_kind: impl Into<String>) -> Self {
-        self.native_kind = Some(native_kind.into());
+        let native_kind = native_kind.into();
+        if self.kind == Kind::Unknown && self.error.is_none() {
+            if let Some((index, _)) = Catalogue::field_with_index(Kind::Unknown, "native_kind") {
+                match &self.values[index] {
+                    None => {
+                        self.values[index] = Some(FieldValue::String(native_kind.clone()));
+                    }
+                    Some(FieldValue::String(existing)) if *existing == native_kind => {}
+                    Some(existing) => {
+                        let field = match existing {
+                            FieldValue::String(text) => text.clone(),
+                            _ => String::new(),
+                        };
+                        self.error = Some(BuildError::NativeKindMismatch {
+                            kind: Kind::Unknown,
+                            envelope: Some(native_kind.clone()),
+                            field,
+                        });
+                    }
+                }
+            }
+        }
+        self.native_kind = Some(native_kind);
         self
     }
 
@@ -386,12 +411,25 @@ impl NodeBuilder {
             self.error = Some(BuildError::WrongShape {
                 kind: self.kind,
                 field: info.name,
-                expected: info.shape,
-                nullable: info.nullable,
+                expected: *info,
             });
             return self;
         }
         self.values[index] = Some(value);
+        self
+    }
+
+    /// Sets a `list<string>` field from string-like values.
+    pub fn string_list<S: Into<String>>(
+        mut self,
+        name: &str,
+        values: impl IntoIterator<Item = S>,
+    ) -> Self {
+        let items = values
+            .into_iter()
+            .map(|value| Primitive::String(value.into()))
+            .collect();
+        self = self.field(name, FieldValue::Primitives(items));
         self
     }
 
@@ -414,13 +452,15 @@ impl NodeBuilder {
                 }
             }
         }
-        Ok(Node {
+        let node = Node {
             kind: self.kind,
             fields,
             span: self.span,
             language: self.language,
             native_kind: self.native_kind,
-        })
+        };
+        validate_node(&node)?;
+        Ok(node)
     }
 }
 
@@ -429,9 +469,13 @@ fn value_matches(info: &FieldInfo, value: &FieldValue) -> bool {
         return info.nullable;
     }
     match (info.shape, value) {
-        (FieldShape::Node, FieldValue::Node(_))
-        | (FieldShape::NodeList, FieldValue::Nodes(_))
-        | (FieldShape::String, FieldValue::String(_))
+        (FieldShape::Node, FieldValue::Node(node)) => {
+            kind_matches(info.kind_constraint, node.kind())
+        }
+        (FieldShape::NodeList, FieldValue::Nodes(nodes)) => nodes
+            .iter()
+            .all(|node| kind_matches(info.kind_constraint, node.kind())),
+        (FieldShape::String, FieldValue::String(_))
         | (FieldShape::Number, FieldValue::Number(_))
         | (FieldShape::Boolean, FieldValue::Boolean(_)) => true,
         (FieldShape::StringList, FieldValue::Primitives(items)) => items
@@ -439,6 +483,107 @@ fn value_matches(info: &FieldInfo, value: &FieldValue) -> bool {
             .all(|item| matches!(item, Primitive::String(_))),
         _ => false,
     }
+}
+
+fn kind_matches(constraint: KindConstraint, kind: Kind) -> bool {
+    match constraint {
+        KindConstraint::Any => true,
+        KindConstraint::Only(expected) => expected == kind,
+    }
+}
+
+fn validate_node(node: &Node) -> Result<(), BuildError> {
+    if node.kind == Kind::Unknown {
+        let field = node.string("native_kind").unwrap_or_default().to_owned();
+        match &node.native_kind {
+            Some(envelope) if *envelope == field => {}
+            envelope => {
+                return Err(BuildError::NativeKindMismatch {
+                    kind: Kind::Unknown,
+                    envelope: envelope.clone(),
+                    field,
+                });
+            }
+        }
+    }
+    if matches!(node.kind, Kind::Program | Kind::Document) {
+        let field = node.string("language").unwrap_or_default().to_owned();
+        if field != node.language.as_str() {
+            return Err(BuildError::LanguageMismatch {
+                kind: node.kind,
+                envelope: node.language,
+                field,
+            });
+        }
+    }
+    validate_attribute(node)?;
+    for child in node.children() {
+        if child.language != node.language {
+            return Err(BuildError::ChildLanguageMismatch {
+                expected: node.language,
+                found: child.language,
+            });
+        }
+    }
+    Ok(())
+}
+
+enum AttributeFamily {
+    Code,
+    Markup,
+}
+
+fn validate_attribute(node: &Node) -> Result<(), BuildError> {
+    if node.kind != Kind::Attribute {
+        return Ok(());
+    }
+    let family = match node.language {
+        LanguageId::Rust | LanguageId::TypeScript | LanguageId::JavaScript => AttributeFamily::Code,
+        LanguageId::Xml | LanguageId::Html => AttributeFamily::Markup,
+        LanguageId::Json | LanguageId::Yaml | LanguageId::Toml => {
+            return Err(BuildError::InvalidKindForLanguage {
+                kind: Kind::Attribute,
+                language: node.language,
+            });
+        }
+    };
+    match family {
+        AttributeFamily::Code => {
+            if node.is_null("syntax") {
+                return Err(BuildError::MissingField {
+                    kind: Kind::Attribute,
+                    field: "syntax",
+                });
+            }
+            for field in ["local_name", "namespace", "value"] {
+                if !node.is_null(field) {
+                    return Err(BuildError::FieldNotForFamily {
+                        kind: Kind::Attribute,
+                        field,
+                        language: node.language,
+                    });
+                }
+            }
+        }
+        AttributeFamily::Markup => {
+            if node.is_null("local_name") {
+                return Err(BuildError::MissingField {
+                    kind: Kind::Attribute,
+                    field: "local_name",
+                });
+            }
+            for field in ["arguments", "syntax"] {
+                if !node.is_null(field) {
+                    return Err(BuildError::FieldNotForFamily {
+                        kind: Kind::Attribute,
+                        field,
+                        language: node.language,
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 enum ChildNodes<'a> {

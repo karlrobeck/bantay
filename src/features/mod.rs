@@ -1,4 +1,4 @@
-//! Feature slices of the bantay binary: tokenizer, parser, path patterns, and CLI.
+//! Feature slices of the bantay binary.
 
 pub mod cli;
 pub mod parser;

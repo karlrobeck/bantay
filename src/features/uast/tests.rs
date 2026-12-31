@@ -1,6 +1,6 @@
 use rstest::rstest;
 
-use crate::features::uast::catalogue::{Catalogue, FieldInfo, FieldShape};
+use crate::features::uast::catalogue::{Catalogue, FieldInfo, FieldShape, KindConstraint};
 use crate::features::uast::error::BuildError;
 use crate::features::uast::node::{FieldValue, Kind, Node, Number, Primitive};
 use crate::shared::keywords::Keyword;
@@ -42,27 +42,62 @@ fn assert_fields(kind: Kind, expected: &[&str]) {
     );
 }
 
-fn identifier(name: &str) -> Node {
-    Node::builder(Kind::Identifier, zero_span(), LanguageId::Rust)
+fn identifier_in(language: LanguageId, name: &str) -> Node {
+    Node::builder(Kind::Identifier, zero_span(), language)
         .field("name", name)
         .build()
         .expect("identifier should build")
 }
 
-fn comment(kind: &str, text: &str) -> Node {
-    Node::builder(Kind::Comment, zero_span(), LanguageId::Rust)
+fn identifier(name: &str) -> Node {
+    identifier_in(LanguageId::Rust, name)
+}
+
+fn comment_in(language: LanguageId, kind: &str, text: &str) -> Node {
+    Node::builder(Kind::Comment, zero_span(), language)
         .field("kind", kind)
         .field("text", text)
         .build()
         .expect("comment should build")
 }
 
-fn type_reference(name: &str) -> Node {
-    Node::builder(Kind::TypeReference, zero_span(), LanguageId::Rust)
+fn comment(kind: &str, text: &str) -> Node {
+    comment_in(LanguageId::Rust, kind, text)
+}
+
+fn type_reference_in(language: LanguageId, name: &str) -> Node {
+    Node::builder(Kind::TypeReference, zero_span(), language)
         .field("name", name)
         .field("type_arguments", Vec::new())
         .build()
         .expect("type reference should build")
+}
+
+fn literal_node(language: LanguageId, kind: &str, value: &str) -> Node {
+    Node::builder(Kind::Literal, zero_span(), language)
+        .field("kind", kind)
+        .field("value", value)
+        .build()
+        .expect("literal should build")
+}
+
+fn text_node(language: LanguageId, text: &str) -> Node {
+    Node::builder(Kind::Text, zero_span(), language)
+        .field("text", text)
+        .field("raw", text)
+        .field("kind", "text")
+        .build()
+        .expect("text should build")
+}
+
+fn property_node(language: LanguageId) -> Node {
+    Node::builder(Kind::Property, zero_span(), language)
+        .field("key", identifier_in(language, "key"))
+        .field("value", identifier_in(language, "value"))
+        .field("shorthand", false)
+        .field("computed", false)
+        .build()
+        .expect("property should build")
 }
 
 #[test]
@@ -168,7 +203,7 @@ fn catalogue_mirrors_structure_kinds() {
             "path: string",
             "language: string",
             "body: list<node>",
-            "comments: list<node>",
+            "comments: list<comment>",
         ],
     );
     assert_fields(Kind::Block, &["body: list<node>"]);
@@ -188,12 +223,12 @@ fn catalogue_mirrors_declaration_kinds() {
     assert_fields(
         Kind::FunctionDefinition,
         &[
-            "name: node | null",
-            "parameters: list<node>",
+            "name: identifier | null",
+            "parameters: list<parameter>",
             "body: node | null",
             "return_type: node | null",
-            "type_parameters: list<node>",
-            "attributes: list<node>",
+            "type_parameters: list<type_parameter>",
+            "attributes: list<attribute>",
             "visibility: string | null",
             "async: boolean",
             "generator: boolean",
@@ -203,7 +238,7 @@ fn catalogue_mirrors_declaration_kinds() {
     assert_fields(
         Kind::LambdaExpression,
         &[
-            "parameters: list<node>",
+            "parameters: list<parameter>",
             "body: node",
             "async: boolean",
             "return_type: node | null",
@@ -223,57 +258,61 @@ fn catalogue_mirrors_declaration_kinds() {
     assert_fields(
         Kind::ClassDefinition,
         &[
-            "name: node | null",
-            "type_parameters: list<node>",
+            "name: identifier | null",
+            "type_parameters: list<type_parameter>",
             "extends: node | null",
             "implements: list<node>",
             "body: list<node>",
-            "attributes: list<node>",
+            "attributes: list<attribute>",
             "visibility: string | null",
         ],
     );
     assert_fields(
         Kind::InterfaceDefinition,
         &[
-            "name: node | null",
-            "type_parameters: list<node>",
+            "name: identifier | null",
+            "type_parameters: list<type_parameter>",
             "extends: list<node>",
             "body: list<node>",
-            "attributes: list<node>",
+            "attributes: list<attribute>",
             "visibility: string | null",
         ],
     );
     assert_fields(
         Kind::StructDefinition,
         &[
-            "name: node | null",
-            "type_parameters: list<node>",
-            "fields: list<node>",
-            "attributes: list<node>",
+            "name: identifier | null",
+            "type_parameters: list<type_parameter>",
+            "fields: list<field_definition>",
+            "attributes: list<attribute>",
             "visibility: string | null",
         ],
     );
     assert_fields(
         Kind::EnumDefinition,
         &[
-            "name: node | null",
-            "type_parameters: list<node>",
-            "members: list<node>",
-            "attributes: list<node>",
+            "name: identifier | null",
+            "type_parameters: list<type_parameter>",
+            "members: list<enum_member>",
+            "attributes: list<attribute>",
             "visibility: string | null",
         ],
     );
     assert_fields(
         Kind::EnumMember,
-        &["name: node", "value: node | null", "attributes: list<node>"],
+        &[
+            "name: identifier",
+            "value: node | null",
+            "attributes: list<attribute>",
+        ],
     );
     assert_fields(
         Kind::TypeAlias,
         &[
-            "name: node | null",
-            "type_parameters: list<node>",
+            "name: identifier | null",
+            "type_parameters: list<type_parameter>",
             "type: node | null",
-            "attributes: list<node>",
+            "attributes: list<attribute>",
             "visibility: string | null",
         ],
     );
@@ -289,17 +328,17 @@ fn catalogue_mirrors_value_and_import_declaration_kinds() {
             "value: node | null",
             "kind: string",
             "mutable: boolean",
-            "attributes: list<node>",
+            "attributes: list<attribute>",
             "visibility: string | null",
         ],
     );
     assert_fields(
         Kind::FieldDefinition,
         &[
-            "name: node",
+            "name: identifier",
             "type: node | null",
             "value: node | null",
-            "attributes: list<node>",
+            "attributes: list<attribute>",
             "visibility: string | null",
         ],
     );
@@ -307,7 +346,7 @@ fn catalogue_mirrors_value_and_import_declaration_kinds() {
         Kind::ImportStatement,
         &[
             "source: string",
-            "specifiers: list<node>",
+            "specifiers: list<import_specifier>",
             "type_only: boolean",
         ],
     );
@@ -327,8 +366,8 @@ fn catalogue_mirrors_value_and_import_declaration_kinds() {
     assert_fields(
         Kind::ModuleDefinition,
         &[
-            "name: node",
-            "body: node | null",
+            "name: identifier",
+            "body: block | null",
             "visibility: string | null",
         ],
     );
@@ -340,7 +379,7 @@ fn catalogue_mirrors_value_and_import_declaration_kinds() {
             "syntax: string | null",
             "local_name: string | null",
             "namespace: string | null",
-            "value: node | null",
+            "value: text | null",
         ],
     );
 }
@@ -357,12 +396,16 @@ fn catalogue_mirrors_type_kinds() {
         Kind::FunctionType,
         &["parameters: list<node>", "return_type: node"],
     );
-    assert_fields(Kind::ObjectType, &["members: list<node>"]);
+    assert_fields(Kind::ObjectType, &["members: list<field_definition>"]);
     assert_fields(Kind::LiteralType, &["value: string"]);
     assert_fields(Kind::TupleType, &["elements: list<node>"]);
     assert_fields(
         Kind::TypeParameter,
-        &["name: node", "bounds: list<node>", "default: node | null"],
+        &[
+            "name: identifier",
+            "bounds: list<node>",
+            "default: node | null",
+        ],
     );
 }
 
@@ -376,7 +419,7 @@ fn catalogue_mirrors_statement_and_expression_kinds() {
     );
     assert_fields(
         Kind::MatchExpression,
-        &["subject: node", "arms: list<node>"],
+        &["subject: node", "arms: list<match_arm>"],
     );
     assert_fields(
         Kind::MatchArm,
@@ -396,20 +439,23 @@ fn catalogue_mirrors_statement_and_expression_kinds() {
             "update: node | null",
             "pattern: node | null",
             "iterable: node | null",
-            "body: node",
+            "body: block",
         ],
     );
-    assert_fields(Kind::BreakStatement, &["label: node | null"]);
-    assert_fields(Kind::ContinueStatement, &["label: node | null"]);
+    assert_fields(Kind::BreakStatement, &["label: identifier | null"]);
+    assert_fields(Kind::ContinueStatement, &["label: identifier | null"]);
     assert_fields(
         Kind::TryStatement,
         &[
-            "body: node",
-            "handler: node | null",
-            "finalizer: node | null",
+            "body: block",
+            "handler: catch_clause | null",
+            "finalizer: block | null",
         ],
     );
-    assert_fields(Kind::CatchClause, &["parameter: node | null", "body: node"]);
+    assert_fields(
+        Kind::CatchClause,
+        &["parameter: node | null", "body: block"],
+    );
     assert_fields(Kind::ThrowStatement, &["value: node"]);
     assert_fields(Kind::TryExpression, &["expression: node"]);
     assert_fields(
@@ -426,7 +472,7 @@ fn catalogue_mirrors_expression_kinds() {
     assert_fields(Kind::ArrayLiteral, &["elements: list<node>"]);
     assert_fields(
         Kind::ObjectLiteral,
-        &["properties: list<node>", "type_name: string | null"],
+        &["properties: list<property>", "type_name: string | null"],
     );
     assert_fields(
         Kind::Property,
@@ -492,13 +538,13 @@ fn catalogue_mirrors_pattern_and_extension_kinds() {
     assert_fields(Kind::ArrayPattern, &["elements: list<node>"]);
     assert_fields(
         Kind::ObjectPattern,
-        &["properties: list<node>", "rest: node | null"],
+        &["properties: list<property>", "rest: node | null"],
     );
     assert_fields(
         Kind::StructPattern,
         &[
             "type_name: string",
-            "fields: list<node>",
+            "fields: list<property>",
             "rest: node | null",
         ],
     );
@@ -510,14 +556,14 @@ fn catalogue_mirrors_pattern_and_extension_kinds() {
             "type: node",
             "trait: node | null",
             "body: list<node>",
-            "attributes: list<node>",
+            "attributes: list<attribute>",
         ],
     );
     assert_fields(
         Kind::JsxElement,
         &[
             "tag: string",
-            "attributes: list<node>",
+            "attributes: list<jsx_attribute>",
             "children: list<node>",
         ],
     );
@@ -533,13 +579,13 @@ fn catalogue_mirrors_document_kinds() {
             "path: string",
             "language: string",
             "body: list<node>",
-            "comments: list<node>",
+            "comments: list<comment>",
         ],
     );
     assert_fields(
         Kind::Mapping,
         &[
-            "entries: list<node>",
+            "entries: list<entry>",
             "anchor: string | null",
             "tag: string | null",
         ],
@@ -570,7 +616,7 @@ fn catalogue_mirrors_document_kinds() {
             "name: string",
             "local_name: string",
             "namespace: string | null",
-            "attributes: list<node>",
+            "attributes: list<attribute>",
             "children: list<node>",
             "implied: boolean",
             "void: boolean",
@@ -687,11 +733,18 @@ fn field_shapes_and_info_format_for_diagnostics() {
         name: "count",
         shape: FieldShape::Number,
         nullable: true,
+        kind_constraint: KindConstraint::Any,
     };
     assert_eq!(info.name(), "count");
     assert_eq!(info.shape(), FieldShape::Number);
     assert!(info.nullable());
+    assert_eq!(info.kind_constraint(), KindConstraint::Any);
     assert_eq!(info.to_string(), "count: number | null");
+    assert_eq!(KindConstraint::Any.to_string(), "node");
+    assert_eq!(
+        KindConstraint::Only(Kind::Identifier).to_string(),
+        "identifier"
+    );
 }
 
 #[test]
@@ -726,7 +779,7 @@ fn spans_carry_byte_offsets_and_one_based_scalar_columns() {
 #[test]
 fn builds_the_documented_call_expression_example() {
     let call_span = span(0, 1, 1, 8, 1, 9);
-    let callee = identifier("greet");
+    let callee = identifier_in(LanguageId::TypeScript, "greet");
     let call = Node::builder(Kind::CallExpression, call_span, LanguageId::TypeScript)
         .native_kind("call_expression")
         .field("callee", callee)
@@ -745,6 +798,8 @@ fn builds_the_documented_call_expression_example() {
 
     let callee = call.node("callee").expect("callee node");
     assert_eq!(callee.kind(), Kind::Identifier);
+    assert_eq!(callee.language(), LanguageId::TypeScript);
+    assert_eq!(callee.native_kind(), None);
     assert_eq!(callee.string("name"), Some("greet"));
     assert_eq!(callee.node("name"), None);
     assert_eq!(callee.nodes("name"), None);
@@ -772,7 +827,6 @@ fn builds_the_documented_unknown_example() {
     let unknown_span = span(0, 1, 1, 22, 1, 23);
     let unknown = Node::builder(Kind::Unknown, unknown_span, LanguageId::Rust)
         .native_kind("macro_definition")
-        .field("native_kind", "macro_definition")
         .field("text", "macro_rules! m { ... }")
         .field("children", Vec::new())
         .build()
@@ -839,13 +893,7 @@ fn builds_program_document_and_comment_roots() {
 #[test]
 fn typed_accessors_cover_lists_and_security_null() {
     let export = Node::builder(Kind::ExportStatement, zero_span(), LanguageId::TypeScript)
-        .field(
-            "specifiers",
-            FieldValue::Primitives(vec![
-                Primitive::String("a".to_owned()),
-                Primitive::String("b".to_owned()),
-            ]),
-        )
+        .string_list("specifiers", ["a", "b"])
         .field("source", "mod")
         .field("default", false)
         .build()
@@ -942,25 +990,40 @@ fn attribute_builder_accepts_code_and_markup_shapes() {
         .field("name", "name")
         .field("local_name", "name")
         .field("namespace", FieldValue::Null)
-        .field("value", comment("block", "billing"))
+        .field("value", text_node(LanguageId::Xml, "billing"))
         .build()
         .expect("markup attribute");
     assert_eq!(markup_attribute.string("name"), Some("name"));
     assert_eq!(markup_attribute.string("local_name"), Some("name"));
     assert!(markup_attribute.is_null("namespace"));
-    assert!(markup_attribute.node("value").is_some());
+    let value = markup_attribute.node("value").expect("attribute value");
+    assert_eq!(value.kind(), Kind::Text);
+    assert_eq!(value.string("text"), Some("billing"));
+    assert_eq!(value.language(), LanguageId::Xml);
     assert!(markup_attribute.is_null("arguments"));
     assert!(markup_attribute.is_null("syntax"));
 }
 
 #[test]
 fn children_iterates_direct_children_in_catalogue_field_order() {
+    // Insert fields in reverse catalogue order: output must still follow the catalogue.
     let call = Node::builder(Kind::CallExpression, zero_span(), LanguageId::TypeScript)
-        .field("callee", identifier("greet"))
-        .field("arguments", vec![identifier("a"), identifier("b")])
-        .field("type_arguments", vec![type_reference("T")])
+        .field(
+            "type_arguments",
+            vec![type_reference_in(LanguageId::TypeScript, "T")],
+        )
+        .field(
+            "arguments",
+            vec![
+                identifier_in(LanguageId::TypeScript, "a"),
+                identifier_in(LanguageId::TypeScript, "b"),
+            ],
+        )
+        .field("callee", identifier_in(LanguageId::TypeScript, "greet"))
         .build()
         .expect("call expression");
+    let field_names: Vec<&str> = call.fields().map(|(name, _)| name).collect();
+    assert_eq!(field_names, ["callee", "arguments", "type_arguments"]);
     let children: Vec<&Node> = call.children().collect();
     assert_eq!(children.len(), 4);
     assert_eq!(children[0].string("name"), Some("greet"));
@@ -972,12 +1035,42 @@ fn children_iterates_direct_children_in_catalogue_field_order() {
     let leaf = identifier("x");
     assert_eq!(leaf.children().count(), 0);
     let empty_call = Node::builder(Kind::CallExpression, zero_span(), LanguageId::TypeScript)
-        .field("callee", identifier("greet"))
+        .field("callee", identifier_in(LanguageId::TypeScript, "greet"))
         .field("arguments", Vec::new())
         .field("type_arguments", Vec::new())
         .build()
         .expect("call expression");
     assert_eq!(empty_call.children().count(), 1);
+
+    // A node-list field precedes a node field in ObjectPattern (properties then rest).
+    let pattern = Node::builder(Kind::ObjectPattern, zero_span(), LanguageId::Rust)
+        .field("properties", vec![property_node(LanguageId::Rust)])
+        .field("rest", identifier("rest"))
+        .build()
+        .expect("object pattern");
+    let kinds: Vec<Kind> = pattern.children().map(Node::kind).collect();
+    assert_eq!(kinds, [Kind::Property, Kind::Identifier]);
+}
+
+#[test]
+fn children_are_direct_only_and_do_not_descend() {
+    let inner = identifier_in(LanguageId::Rust, "inner");
+    let statement = Node::builder(Kind::ExpressionStatement, zero_span(), LanguageId::Rust)
+        .field("expression", inner)
+        .build()
+        .expect("expression statement");
+    let program = Node::builder(Kind::Program, zero_span(), LanguageId::Rust)
+        .field("path", "src/main.rs")
+        .field("language", "rust")
+        .field("body", vec![statement])
+        .field(
+            "comments",
+            vec![comment_in(LanguageId::Rust, "line", "// x")],
+        )
+        .build()
+        .expect("program");
+    let kinds: Vec<Kind> = program.children().map(Node::kind).collect();
+    assert_eq!(kinds, [Kind::ExpressionStatement, Kind::Comment]);
 }
 
 #[test]
@@ -1030,8 +1123,7 @@ fn builder_reports_wrong_shape_and_rejects_null_for_required_fields() {
         BuildError::WrongShape {
             kind: Kind::Identifier,
             field: "name",
-            expected: FieldShape::String,
-            nullable: false,
+            expected: *Catalogue::field(Kind::Identifier, "name").expect("name field"),
         }
     );
     assert_eq!(
@@ -1043,7 +1135,18 @@ fn builder_reports_wrong_shape_and_rejects_null_for_required_fields() {
         .field("name", FieldValue::Null)
         .build()
         .expect_err("null required field");
-    assert!(matches!(null_error, BuildError::WrongShape { .. }));
+    assert_eq!(
+        null_error,
+        BuildError::WrongShape {
+            kind: Kind::Identifier,
+            field: "name",
+            expected: *Catalogue::field(Kind::Identifier, "name").expect("name field"),
+        }
+    );
+    assert_eq!(
+        null_error.to_string(),
+        "field `name` on `identifier` node expects string"
+    );
 
     let nullable_error = Node::builder(Kind::ClassDefinition, zero_span(), LanguageId::TypeScript)
         .field("name", true)
@@ -1058,13 +1161,12 @@ fn builder_reports_wrong_shape_and_rejects_null_for_required_fields() {
         BuildError::WrongShape {
             kind: Kind::ClassDefinition,
             field: "name",
-            expected: FieldShape::Node,
-            nullable: true,
+            expected: *Catalogue::field(Kind::ClassDefinition, "name").expect("name field"),
         }
     );
     assert_eq!(
         nullable_error.to_string(),
-        "field `name` on `class_definition` node expects node or null"
+        "field `name` on `class_definition` node expects identifier | null"
     );
 
     let string_list_error =
@@ -1081,9 +1183,13 @@ fn builder_reports_wrong_shape_and_rejects_null_for_required_fields() {
         BuildError::WrongShape {
             kind: Kind::ExportStatement,
             field: "specifiers",
-            expected: FieldShape::StringList,
-            nullable: false,
+            expected: *Catalogue::field(Kind::ExportStatement, "specifiers")
+                .expect("specifiers field"),
         }
+    );
+    assert_eq!(
+        string_list_error.to_string(),
+        "field `specifiers` on `export_statement` node expects list<string>"
     );
 }
 
@@ -1137,4 +1243,556 @@ fn every_language_can_be_carried_on_a_node(#[case] language: LanguageId) {
         .build()
         .expect("comment");
     assert_eq!(node.language(), language);
+}
+
+#[test]
+fn catalogue_exposes_documented_kind_constraints() {
+    let comments = Catalogue::field(Kind::Program, "comments").expect("comments");
+    assert_eq!(
+        comments.kind_constraint(),
+        KindConstraint::Only(Kind::Comment)
+    );
+    assert_eq!(comments.to_string(), "comments: list<comment>");
+
+    let name = Catalogue::field(Kind::FunctionDefinition, "name").expect("name");
+    assert_eq!(
+        name.kind_constraint(),
+        KindConstraint::Only(Kind::Identifier)
+    );
+    assert!(name.nullable());
+    assert_eq!(name.to_string(), "name: identifier | null");
+
+    let parameters = Catalogue::field(Kind::FunctionDefinition, "parameters").expect("parameters");
+    assert_eq!(
+        parameters.kind_constraint(),
+        KindConstraint::Only(Kind::Parameter)
+    );
+    let members = Catalogue::field(Kind::ObjectType, "members").expect("members");
+    assert_eq!(
+        members.kind_constraint(),
+        KindConstraint::Only(Kind::FieldDefinition)
+    );
+    let attributes = Catalogue::field(Kind::Element, "attributes").expect("attributes");
+    assert_eq!(
+        attributes.kind_constraint(),
+        KindConstraint::Only(Kind::Attribute)
+    );
+    let value = Catalogue::field(Kind::Attribute, "value").expect("value");
+    assert_eq!(value.kind_constraint(), KindConstraint::Only(Kind::Text));
+    let callee = Catalogue::field(Kind::CallExpression, "callee").expect("callee");
+    assert_eq!(callee.kind_constraint(), KindConstraint::Any);
+    let body = Catalogue::field(Kind::FunctionDefinition, "body").expect("body");
+    assert_eq!(body.kind_constraint(), KindConstraint::Any);
+}
+
+#[test]
+fn builder_rejects_child_nodes_outside_the_documented_kind_constraint() {
+    let program = Node::builder(Kind::Program, zero_span(), LanguageId::Rust)
+        .field("path", "src/main.rs")
+        .field("language", "rust")
+        .field("body", Vec::new())
+        .field("comments", vec![identifier("not_a_comment")])
+        .build()
+        .expect_err("comments must be comment nodes");
+    assert_eq!(
+        program,
+        BuildError::WrongShape {
+            kind: Kind::Program,
+            field: "comments",
+            expected: *Catalogue::field(Kind::Program, "comments").expect("comments field"),
+        }
+    );
+    assert_eq!(
+        program.to_string(),
+        "field `comments` on `program` node expects list<comment>"
+    );
+
+    let name = Node::builder(Kind::FunctionDefinition, zero_span(), LanguageId::Rust)
+        .field("name", literal_node(LanguageId::Rust, "string", "x"))
+        .build()
+        .expect_err("name must be an identifier");
+    assert_eq!(
+        name,
+        BuildError::WrongShape {
+            kind: Kind::FunctionDefinition,
+            field: "name",
+            expected: *Catalogue::field(Kind::FunctionDefinition, "name").expect("name field"),
+        }
+    );
+    assert_eq!(
+        name.to_string(),
+        "field `name` on `function_definition` node expects identifier | null"
+    );
+
+    let element = Node::builder(Kind::Element, zero_span(), LanguageId::Xml)
+        .field("name", "service")
+        .field("local_name", "service")
+        .field("attributes", vec![identifier("not_an_attribute")])
+        .field("children", Vec::new())
+        .field("implied", false)
+        .field("void", false)
+        .build()
+        .expect_err("attributes must be attribute nodes");
+    assert_eq!(
+        element,
+        BuildError::WrongShape {
+            kind: Kind::Element,
+            field: "attributes",
+            expected: *Catalogue::field(Kind::Element, "attributes").expect("attributes field"),
+        }
+    );
+
+    let pattern = Node::builder(Kind::ObjectPattern, zero_span(), LanguageId::TypeScript)
+        .field("properties", vec![identifier("not_a_property")])
+        .build()
+        .expect_err("properties must be property nodes");
+    assert_eq!(
+        pattern,
+        BuildError::WrongShape {
+            kind: Kind::ObjectPattern,
+            field: "properties",
+            expected: *Catalogue::field(Kind::ObjectPattern, "properties")
+                .expect("properties field"),
+        }
+    );
+
+    // Correct child kinds still build.
+    let function = Node::builder(Kind::FunctionDefinition, zero_span(), LanguageId::Rust)
+        .field("name", identifier("greet"))
+        .field("parameters", Vec::new())
+        .field("type_parameters", Vec::new())
+        .field("attributes", Vec::new())
+        .field("async", false)
+        .field("generator", false)
+        .field("style", "function")
+        .build()
+        .expect("valid function");
+    assert_eq!(function.kind(), Kind::FunctionDefinition);
+    assert!(function.is_null("body"));
+}
+
+#[test]
+fn builder_shape_matrix_rejects_every_wrong_field_shape() {
+    let node_field = Catalogue::field(Kind::Identifier, "name").expect("name field");
+    let error = Node::builder(Kind::Identifier, zero_span(), LanguageId::Rust)
+        .field("name", identifier("x"))
+        .build()
+        .expect_err("string field given node");
+    assert_eq!(
+        error,
+        BuildError::WrongShape {
+            kind: Kind::Identifier,
+            field: "name",
+            expected: *node_field,
+        }
+    );
+
+    let list_field = Catalogue::field(Kind::CallExpression, "arguments").expect("arguments");
+    for (label, value) in [
+        (
+            "node",
+            FieldValue::from(identifier_in(LanguageId::Rust, "x")),
+        ),
+        ("string", FieldValue::from("x")),
+        ("boolean", FieldValue::from(true)),
+    ] {
+        let error = Node::builder(Kind::CallExpression, zero_span(), LanguageId::Rust)
+            .field("callee", identifier("f"))
+            .field("arguments", value)
+            .field("type_arguments", Vec::new())
+            .build()
+            .expect_err(label);
+        assert_eq!(
+            error,
+            BuildError::WrongShape {
+                kind: Kind::CallExpression,
+                field: "arguments",
+                expected: *list_field,
+            }
+        );
+    }
+    for value in [
+        FieldValue::Nodes(vec![identifier("f")]),
+        FieldValue::from("x"),
+        FieldValue::from(true),
+    ] {
+        let error = Node::builder(Kind::ReturnStatement, zero_span(), LanguageId::Rust)
+            .field("value", value)
+            .build()
+            .expect_err("node field given non-node");
+        assert_eq!(
+            error,
+            BuildError::WrongShape {
+                kind: Kind::ReturnStatement,
+                field: "value",
+                expected: *Catalogue::field(Kind::ReturnStatement, "value").expect("value field"),
+            }
+        );
+    }
+}
+
+#[test]
+fn builder_shape_matrix_rejects_wrong_string_list_shapes() {
+    let string_list_field =
+        Catalogue::field(Kind::ExportStatement, "specifiers").expect("specifiers");
+    for value in [
+        FieldValue::Nodes(vec![identifier("x")]),
+        FieldValue::String("x".to_owned()),
+        FieldValue::Boolean(true),
+    ] {
+        let error = Node::builder(Kind::ExportStatement, zero_span(), LanguageId::Rust)
+            .field("specifiers", value)
+            .field("default", false)
+            .build()
+            .expect_err("string list field given wrong shape");
+        assert_eq!(
+            error,
+            BuildError::WrongShape {
+                kind: Kind::ExportStatement,
+                field: "specifiers",
+                expected: *string_list_field,
+            }
+        );
+    }
+    let numeric_primitive = Node::builder(Kind::ExportStatement, zero_span(), LanguageId::Rust)
+        .field(
+            "specifiers",
+            FieldValue::Primitives(vec![Primitive::Number(Number::new(1.0))]),
+        )
+        .field("default", false)
+        .build()
+        .expect_err("numeric primitive in string list");
+    assert_eq!(
+        numeric_primitive,
+        BuildError::WrongShape {
+            kind: Kind::ExportStatement,
+            field: "specifiers",
+            expected: *string_list_field,
+        }
+    );
+}
+
+#[test]
+fn builder_shape_matrix_rejects_wrong_boolean_node_and_nullable_shapes() {
+    let boolean_field = Catalogue::field(Kind::FunctionDefinition, "async").expect("async");
+    for value in [FieldValue::from("yes"), FieldValue::Null] {
+        let error = Node::builder(Kind::FunctionDefinition, zero_span(), LanguageId::Rust)
+            .field("async", value)
+            .build()
+            .expect_err("boolean field given wrong shape");
+        assert_eq!(
+            error,
+            BuildError::WrongShape {
+                kind: Kind::FunctionDefinition,
+                field: "async",
+                expected: *boolean_field,
+            }
+        );
+    }
+
+    for value in [FieldValue::Null, FieldValue::Nodes(Vec::new())] {
+        let error = Node::builder(Kind::CallExpression, zero_span(), LanguageId::Rust)
+            .field("callee", value)
+            .build()
+            .expect_err("required node field given wrong shape");
+        assert_eq!(
+            error,
+            BuildError::WrongShape {
+                kind: Kind::CallExpression,
+                field: "callee",
+                expected: *Catalogue::field(Kind::CallExpression, "callee").expect("callee field"),
+            }
+        );
+    }
+    for value in [FieldValue::Null, FieldValue::String("x".to_owned())] {
+        let error = Node::builder(Kind::CallExpression, zero_span(), LanguageId::Rust)
+            .field("callee", identifier("f"))
+            .field("arguments", value)
+            .build()
+            .expect_err("required node list field given wrong shape");
+        assert_eq!(
+            error,
+            BuildError::WrongShape {
+                kind: Kind::CallExpression,
+                field: "arguments",
+                expected: *Catalogue::field(Kind::CallExpression, "arguments")
+                    .expect("arguments field"),
+            }
+        );
+    }
+
+    let visibility = Catalogue::field(Kind::ClassDefinition, "visibility").expect("visibility");
+    let error = Node::builder(Kind::ClassDefinition, zero_span(), LanguageId::TypeScript)
+        .field("type_parameters", Vec::new())
+        .field("implements", Vec::new())
+        .field("body", Vec::new())
+        .field("attributes", Vec::new())
+        .field("visibility", FieldValue::Boolean(true))
+        .build()
+        .expect_err("nullable string field given boolean");
+    assert_eq!(
+        error,
+        BuildError::WrongShape {
+            kind: Kind::ClassDefinition,
+            field: "visibility",
+            expected: *visibility,
+        }
+    );
+}
+
+#[test]
+fn zero_field_kinds_build_and_partial_nodes_report_the_first_missing_field() {
+    let wildcard = Node::builder(Kind::WildcardPattern, zero_span(), LanguageId::Rust)
+        .build()
+        .expect("wildcard pattern");
+    assert_eq!(wildcard.fields().count(), 0);
+    assert_eq!(wildcard.children().count(), 0);
+    assert!(wildcard.field("anything").is_none());
+
+    let error = Node::builder(Kind::FunctionDefinition, zero_span(), LanguageId::Rust)
+        .field("name", identifier("f"))
+        .field("async", false)
+        .field("generator", false)
+        .field("style", "function")
+        .build()
+        .expect_err("missing parameters");
+    assert_eq!(
+        error,
+        BuildError::MissingField {
+            kind: Kind::FunctionDefinition,
+            field: "parameters",
+        }
+    );
+}
+
+#[test]
+fn unknown_native_kind_field_and_envelope_must_agree() {
+    let missing_envelope = Node::builder(Kind::Unknown, zero_span(), LanguageId::Rust)
+        .field("native_kind", "raw")
+        .field("text", "x")
+        .field("children", Vec::new())
+        .build()
+        .expect_err("missing envelope native_kind");
+    assert_eq!(
+        missing_envelope,
+        BuildError::NativeKindMismatch {
+            kind: Kind::Unknown,
+            envelope: None,
+            field: "raw".to_owned(),
+        }
+    );
+
+    let mismatch = Node::builder(Kind::Unknown, zero_span(), LanguageId::Rust)
+        .field("native_kind", "raw")
+        .field("text", "x")
+        .field("children", Vec::new())
+        .native_kind("other")
+        .build()
+        .expect_err("mismatched envelope native_kind");
+    assert_eq!(
+        mismatch,
+        BuildError::NativeKindMismatch {
+            kind: Kind::Unknown,
+            envelope: Some("other".to_owned()),
+            field: "raw".to_owned(),
+        }
+    );
+    assert!(mismatch.to_string().contains("native_kind"));
+
+    let auto_filled = Node::builder(Kind::Unknown, zero_span(), LanguageId::Rust)
+        .native_kind("macro_definition")
+        .field("text", "macro_rules! m { ... }")
+        .field("children", Vec::new())
+        .build()
+        .expect("auto-filled native_kind field");
+    assert_eq!(auto_filled.string("native_kind"), Some("macro_definition"));
+    assert_eq!(auto_filled.native_kind(), Some("macro_definition"));
+}
+
+#[test]
+fn root_language_fields_and_child_languages_must_match_the_envelope() {
+    let root = Node::builder(Kind::Program, zero_span(), LanguageId::Rust)
+        .field("path", "src/main.rs")
+        .field("language", "typescript")
+        .field("body", Vec::new())
+        .field("comments", Vec::new())
+        .build()
+        .expect_err("root language mismatch");
+    assert_eq!(
+        root,
+        BuildError::LanguageMismatch {
+            kind: Kind::Program,
+            envelope: LanguageId::Rust,
+            field: "typescript".to_owned(),
+        }
+    );
+    assert!(root.to_string().contains("language"));
+
+    let document = Node::builder(Kind::Document, zero_span(), LanguageId::Json)
+        .field("path", "config/app.json")
+        .field("language", "yaml")
+        .field("body", Vec::new())
+        .field("comments", Vec::new())
+        .build()
+        .expect_err("document language mismatch");
+    assert_eq!(
+        document,
+        BuildError::LanguageMismatch {
+            kind: Kind::Document,
+            envelope: LanguageId::Json,
+            field: "yaml".to_owned(),
+        }
+    );
+
+    let child = Node::builder(Kind::CallExpression, zero_span(), LanguageId::TypeScript)
+        .field("callee", identifier("greet"))
+        .field("arguments", Vec::new())
+        .field("type_arguments", Vec::new())
+        .build()
+        .expect_err("child language mismatch");
+    assert_eq!(
+        child,
+        BuildError::ChildLanguageMismatch {
+            expected: LanguageId::TypeScript,
+            found: LanguageId::Rust,
+        }
+    );
+    assert_eq!(
+        child.to_string(),
+        "child node language `rust` does not match parent language `typescript`"
+    );
+}
+
+#[test]
+fn attribute_fields_are_validated_per_language_family() {
+    let missing_syntax = Node::builder(Kind::Attribute, zero_span(), LanguageId::Rust)
+        .field("name", "derive")
+        .build()
+        .expect_err("code attribute requires syntax");
+    assert_eq!(
+        missing_syntax,
+        BuildError::MissingField {
+            kind: Kind::Attribute,
+            field: "syntax",
+        }
+    );
+
+    let code_forbidden = [
+        ("local_name", FieldValue::from("x")),
+        ("namespace", FieldValue::from("ns")),
+        (
+            "value",
+            FieldValue::Node(Box::new(text_node(LanguageId::Rust, "v"))),
+        ),
+    ];
+    for (field, value) in code_forbidden {
+        let error = Node::builder(Kind::Attribute, zero_span(), LanguageId::TypeScript)
+            .field("name", "decorator")
+            .field("syntax", "decorator")
+            .field(field, value)
+            .build()
+            .expect_err("code attribute forbids markup fields");
+        assert_eq!(
+            error,
+            BuildError::FieldNotForFamily {
+                kind: Kind::Attribute,
+                field,
+                language: LanguageId::TypeScript,
+            }
+        );
+    }
+
+    let missing_local_name = Node::builder(Kind::Attribute, zero_span(), LanguageId::Xml)
+        .field("name", "href")
+        .build()
+        .expect_err("markup attribute requires local_name");
+    assert_eq!(
+        missing_local_name,
+        BuildError::MissingField {
+            kind: Kind::Attribute,
+            field: "local_name",
+        }
+    );
+
+    for field in ["arguments", "syntax"] {
+        let error = Node::builder(Kind::Attribute, zero_span(), LanguageId::Html)
+            .field("name", "href")
+            .field("local_name", "href")
+            .field(field, "x")
+            .build()
+            .expect_err("markup attribute forbids code fields");
+        assert_eq!(
+            error,
+            BuildError::FieldNotForFamily {
+                kind: Kind::Attribute,
+                field,
+                language: LanguageId::Html,
+            }
+        );
+    }
+
+    for language in [LanguageId::Json, LanguageId::Yaml, LanguageId::Toml] {
+        let error = Node::builder(Kind::Attribute, zero_span(), language)
+            .field("name", "x")
+            .field("syntax", "attribute")
+            .build()
+            .expect_err("data languages do not have attributes");
+        assert_eq!(
+            error,
+            BuildError::InvalidKindForLanguage {
+                kind: Kind::Attribute,
+                language,
+            }
+        );
+    }
+
+    let wrong_value = Node::builder(Kind::Attribute, zero_span(), LanguageId::Xml)
+        .field("name", "href")
+        .field("local_name", "href")
+        .field("value", identifier_in(LanguageId::Xml, "not_text"))
+        .build()
+        .expect_err("markup attribute value must be text");
+    assert_eq!(
+        wrong_value,
+        BuildError::WrongShape {
+            kind: Kind::Attribute,
+            field: "value",
+            expected: *Catalogue::field(Kind::Attribute, "value").expect("value field"),
+        }
+    );
+}
+
+#[test]
+fn accessors_return_none_for_unknown_fields() {
+    let node = identifier("x");
+    assert!(node.field("missing").is_none());
+    assert!(node.node("missing").is_none());
+    assert!(node.nodes("missing").is_none());
+    assert!(node.string("missing").is_none());
+    assert!(node.number("missing").is_none());
+    assert!(node.boolean("missing").is_none());
+    assert!(node.primitives("missing").is_none());
+    assert!(node.string_list("missing").is_none());
+    assert!(!node.is_null("missing"));
+}
+
+#[test]
+fn uast_0_2_catalogue_has_no_numeric_fields() {
+    for &kind in Kind::ALL {
+        for info in Catalogue::fields(kind) {
+            assert_ne!(
+                info.shape(),
+                FieldShape::Number,
+                "{}:{}",
+                kind.as_str(),
+                info.name()
+            );
+        }
+    }
+    let number = Number::new(2.5);
+    assert_eq!(number.get(), 2.5);
+    assert_eq!(
+        FieldValue::Number(number),
+        FieldValue::Number(Number::new(2.5))
+    );
 }

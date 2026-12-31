@@ -10,3 +10,19 @@ pub mod node;
 
 #[cfg(test)]
 mod tests;
+
+#[allow(
+    unused_imports,
+    reason = "slice surface consumed by lowering and matching slices (#26-#37)"
+)]
+pub use catalogue::{Catalogue, FieldInfo, FieldShape, KindConstraint};
+#[allow(
+    unused_imports,
+    reason = "slice surface consumed by lowering and matching slices (#26-#37)"
+)]
+pub use error::BuildError;
+#[allow(
+    unused_imports,
+    reason = "slice surface consumed by lowering and matching slices (#26-#37)"
+)]
+pub use node::{FieldValue, Kind, Node, NodeBuilder, Number, Primitive};
