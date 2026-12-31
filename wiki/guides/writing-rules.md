@@ -1,0 +1,259 @@
+# Writing rules
+
+This guide walks through writing `.bantay` rules for code conventions and repository structure.
+Rule files are one rule per `.bantay` file; the full grammar is in
+[Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax).
+
+## 1. Set up a rulebase
+
+Create `bantay.toml` at the repository root and a `rules/` directory:
+
+```toml
+version = "0.1"
+rulebase = ["rules"]
+languages = ["rust", "typescript", "javascript"]
+exclude = ["target/**", "node_modules/**", "dist/**"]
+```
+
+Add `.bantay` files under `rules/`. The file name should match the rule ID
+(`no_console_log.bantay` declares `rule no_console_log`). Rule IDs are unique snake_case
+identifiers.
+
+## 2. Write a first code rule
+
+A code rule starts with `pattern` and reports through `register_diagnostic`. This TypeScript rule
+matches `console.log(...)` and attaches a safe rewrite:
+
+```bantay
+// rules/no_console_log.bantay
+rule no_console_log {
+  title = "Disallow console.log",
+  description = "Use the project logger instead of console.log.",
+  level = "warn",
+  languages = [typescript],
+  pattern `console.log($message)` as $call where {
+    register_diagnostic(
+      span = $call,
+      message = "Use logger.info instead of console.log.",
+      fix_kind = "safe"
+    ),
+    $call => `logger.info($message)`
+  }
+}
+```
+
+- The backtick snippet is parsed as TypeScript and lowered to UAST. It is valid because the rule's
+  effective language set is one language (`typescript`).
+- `as $call` binds the whole call expression so `span = $call` targets it.
+- `$message` captures the argument and is reused in the rewrite; reusing a metavariable requires the
+  same matched structure.
+- `fix_kind = "safe"` marks the `=>` rewrite as semantics-preserving.
+
+For `src/app.ts` containing `console.log("ready");`, the rule reports a diagnostic on the call with
+message `Use logger.info instead of console.log.` and a safe fix to `logger.info("ready");`.
+
+## 3. Prefer UAST node patterns for precision
+
+Snippets are convenient, but node patterns express structure precisely and work across languages.
+The TypeScript `any` type lowers to `type_reference(name = "any")`:
+
+```bantay
+rule no_explicit_any {
+  level = "warn",
+  description = "Avoid the any type.",
+  languages = [typescript],
+  pattern type_reference(name = "any") as $node where {
+    register_diagnostic(
+      span = $node,
+      message = "Use unknown or a specific type instead of any."
+    )
+  }
+}
+```
+
+Look up kinds and fields in [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) and
+[Supported languages](https://github.com/karlrobeck/bantay/wiki/Reference-Languages). Omitted node
+fields match anything; use `as $x` on a node whose span you want to report.
+
+## 4. Add conditions
+
+Conditions in `where { ... }` are comma-separated and all must hold. Use `$x <: pattern` to test a
+bound value, `! condition` to negate, and string/regex patterns to inspect captures:
+
+```bantay
+rule narrow_parameter_names {
+  level = "info",
+  description = "Single-letter parameter names hide intent.",
+  languages = [typescript],
+  pattern function_definition(parameters = $params) as $fn where {
+    $params <: some { parameter(pattern = identifier_pattern(name = r"^[a-z]$")) },
+    register_diagnostic(span = $fn, message = "Use a descriptive parameter name.")
+  }
+}
+```
+
+- `$params` is the `parameters` list; `some { ... }` requires at least one element to match.
+- Regexes match the entire text; `r"^[a-z]$"` matches a one-letter lowercase name.
+- `not` negates patterns; `!` negates conditions (`! $call <: within ...`).
+
+Use `within` and `contains` for relationships:
+
+```bantay
+rule no_console_in_main {
+  level = "warn",
+  description = "Do not log from the entry function.",
+  languages = [typescript],
+  pattern `console.log($message)` as $call where {
+    $call <: within function_definition(name = identifier(name = "main")),
+    register_diagnostic(span = $call, message = "Do not log from main().")
+  }
+}
+```
+
+## 5. Write a multi-language rule
+
+Target several languages with UAST node patterns. Bare backtick snippets are rejected in
+multi-language rules; use language-tagged snippets for language-specific syntax:
+
+```bantay
+rule short_function_names {
+  level = "warn",
+  description = "Function names need at least two characters.",
+  languages = [rust, typescript, javascript],
+  pattern function_definition(name = identifier(name = r"^.$")) as $fn where {
+    register_diagnostic(span = $fn, message = "Use a descriptive function name.")
+  }
+}
+```
+
+For fixes in a multi-language rule, write one language arm per target language and tag both the
+snippet and the replacement (see
+[Rules](https://github.com/karlrobeck/bantay/wiki/Language-Rules#multi-language-code-rules)).
+
+## 6. Add repository conventions
+
+File conventions use `files` for per-file path rules and `layout` for repository-level requirements.
+Require `AGENTS.md` at the root:
+
+```bantay
+rule required_agents_md {
+  level = "error",
+  description = "Repositories document agent guidance in AGENTS.md.",
+  layout {
+    require p"AGENTS.md" message = "Add an AGENTS.md at the repository root."
+  }
+}
+```
+
+Keep `src/` limited to vertical slices, and enforce a filename format where the feature directory
+name must equal the filename placeholder:
+
+```bantay
+// rules/vertical_slicing_layout.bantay
+rule vertical_slicing_layout {
+  level = "warn",
+  description = "Source files live under src/features/ or src/shared/.",
+  files p"src/**" where {
+    ! $filename <: or { p"src/features/**", p"src/shared/**" },
+    register_diagnostic(path = $filename, message = "Move this file under src/features/ or src/shared/.")
+  }
+}
+```
+
+```bantay
+// rules/feature_file_naming.bantay
+rule feature_file_naming {
+  level = "warn",
+  description = "Feature files follow <feature>.<type>.<ext>.",
+  files p"src/features/**" where {
+    $filename <: not (p"src/features/{feature}/{feature}.{type}.{ext}" where {
+      $type <: or { "component", "hook", "util", "test" },
+      $ext <: or { "ts", "tsx" }
+    }),
+    register_diagnostic(path = $filename, message = "Rename to <feature>.<type>.<ext>.")
+  }
+}
+```
+
+- `layout require` checks files or directories; `files` selects files only.
+- In `files` rules, conditions describe when the rule **reports**. Use negation to report files
+  that fail a convention.
+- `{feature}` repeats in the path pattern, so it is a backreference: the folder name and filename
+  placeholder must match.
+- File and layout rules are diagnostics only in v0.1.0; they do not accept `fix_kind`, `=>`, or
+  `languages`.
+
+See [File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions) and
+[Repository convention examples](https://github.com/karlrobeck/bantay/wiki/Examples-Repository-Conventions).
+
+## 7. Lint documents and configuration
+
+Data formats (JSON, YAML, TOML) and markup formats (XML, HTML) are pattern rules in their own
+language families. Use selectors to reach nodes and document UAST node patterns for structural
+checks. Document rules are diagnostics-only in v0.1.0.
+
+```bantay
+// rules/openapi_operation_summary.bantay
+rule openapi_operation_summary {
+  title = "Require operation summaries",
+  description = "Every operation needs a summary.",
+  level = "warn",
+  profile = openapi,
+  languages = [json, yaml],
+  pattern jp"$.paths.*[?(@property == 'get' || @property == 'post')]" as $operation where {
+    ! $operation <: jp"$.summary",
+    register_diagnostic(span = $operation, message = "Add a summary to this operation.")
+  }
+}
+```
+
+```bantay
+// rules/html_img_requires_alt.bantay
+rule html_img_requires_alt {
+  level = "warn",
+  description = "Every HTML image must have an alt attribute.",
+  languages = [html],
+  pattern xp"//img[not(@alt)]" as $image where {
+    register_diagnostic(span = $image, message = "Add an alt attribute to every image.")
+  }
+}
+```
+
+- Target selectors at the right family: `jp"..."` for `json`/`yaml`/`toml`, `xp"..."` for
+  `xml`/`html`. Do not mix code, data, and markup languages in one rule.
+- Selectors are subject-relative. At top level they start from the document subject (each YAML
+  document for YAML); in conditions `$x <: jp"..."` starts from `$x`. Select the parent and negate a
+  child selector to report missing members: `! $parent <: jp"$.summary"`.
+- Use `profile = openapi | json_schema | compose | kubernetes` to gate rules to detected documents.
+  Profiles do not bundle schemas or rules.
+- Validate with repository-local JSON Schemas: use `schema(file = p"...", dialect = "...")` inside
+  a rule, or `[[schemas]]` entries in `bantay.toml` for whole-file validation with one diagnostic per
+  violation. Schema files and `$ref`s stay inside the repository.
+- Set `resolve_refs = true` when selectors should see resolved `$ref` targets; raw node patterns
+  still see the `$ref` mapping.
+- Document rules do not accept `=>`, `fix_kind`, or snippets.
+
+See [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats),
+[Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles), and the
+[OpenAPI](https://github.com/karlrobeck/bantay/wiki/Examples-OpenAPI),
+[Kubernetes and Compose](https://github.com/karlrobeck/bantay/wiki/Examples-Kubernetes-Compose),
+and [Data and markup](https://github.com/karlrobeck/bantay/wiki/Examples-Data-Markup) examples.
+
+## 8. Checklist before publishing a rule
+
+- Rule ID is snake_case, matches the file name, and is unique in the rulebase.
+- Exactly one rule body (`pattern`, `files`, or `layout`).
+- A pattern rule targets one family (code, data, or markup); `languages` is set when the target is
+  narrower than the configured languages, and bare backtick snippets are used only when the
+  effective language set has one code language.
+- At least one `register_diagnostic` call exists in pattern and file rules, with `span` for
+  code/data/markup rules and `path` for file rules.
+- Fixes appear only in code-family rules, use `fix_kind` when the default `unsafe` is not intended,
+  and tag replacements in multi-language rules.
+- Document rules use selectors (`jp"..."`/`xp"..."`) and span diagnostics, set `profile` only on
+  data rules, and wire schemas with `schema(...)` or `[[schemas]]`.
+- File rules use `not`/`!` to express violations; captures are tested with string or regex patterns.
+- Path patterns use `/` separators, contain no leading/trailing slash or `.`/`..` segments, and do
+  not rely on captures inside `layout require`.
+- All node kinds and fields exist in [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST);
+  handles for unknown constructs use `unknown(native_kind = ..., text = ...)`.

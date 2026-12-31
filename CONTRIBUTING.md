@@ -30,6 +30,41 @@ Additional checks that CI runs:
   `cargo +1.85 check --workspace --all-targets --all-features --locked`.
 - Release workflow sync (after editing `dist-workspace.toml`): `dist generate --check`.
 
+## Wiki documentation
+
+The v0.1.0 language specification is published to the
+[GitHub wiki](https://github.com/karlrobeck/bantay/wiki). Its source of truth is the `wiki/`
+directory in this repository, reviewed like any other change.
+
+Source files map to flat wiki page names (the wiki has a flat page namespace):
+
+| Source in `wiki/` | Wiki page |
+| ----------------- | --------- |
+| `Home.md`, `_Sidebar.md`, `_Footer.md` | same names |
+| `language/<name>.md` | `Language-<Title>.md` |
+| `references/<name>.md` | `Reference-<Title>.md` |
+| `guides/<name>.md` | `Guide-<Title>.md` |
+| `examples/<name>.md` | `Examples-<Title>.md` |
+
+- Page bodies link to other pages with full wiki URLs
+  (`https://github.com/karlrobeck/bantay/wiki/Reference-Tokens`) so links work both in the
+  repository view and on the wiki. `_Sidebar.md` uses flat page names.
+- Keep `wiki/references/tokens.md` and `wiki/references/keywords.md` in sync with
+  `wiki/language/syntax.md`, `wiki/language/file-conventions.md`,
+  `wiki/language/document-formats.md`, `wiki/language/profiles.md`,
+  `wiki/references/languages.md`, and `wiki/references/uast.md` whenever the language changes.
+
+Publishing requires the wiki repository to exist. GitHub creates `bantay.wiki.git` only after the
+first page is saved in the repository's Wiki tab; this is a one-time manual step. After that:
+
+1. Clone `https://github.com/karlrobeck/bantay.wiki.git` into a temporary directory outside the
+   workspace.
+2. Copy `Home.md`, `_Sidebar.md`, and `_Footer.md` unchanged, then copy each remaining source file
+   under its flat wiki page name from the table above.
+3. Commit and push to the wiki's default branch (typically `master`). Never force-push; wiki edits
+   made through the browser are overwritten only by normal history merges.
+4. Verify each page URL returns 200 and that `_Sidebar.md` links resolve.
+
 ## Branching and pull requests
 
 The repository uses two long-lived branches:
