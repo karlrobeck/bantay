@@ -148,7 +148,7 @@ Use the `dependencies` body for resolved import/export boundaries:
 ```bantay
 rule shared_no_feature_imports {
   level = "warn",
-  description = "Shared code must not import feature code.",
+  description = "Shared code must not depend on feature code.",
   languages = [typescript, javascript],
   dependencies {
     forbid from p"src/shared/**" to p"src/features/**"
@@ -312,9 +312,10 @@ rule shared_no_feature_imports {
   with config `languages`; an empty effective set skips the rule). `profile`, `resolve_refs`,
   `register_diagnostic`, `=>`, and `fix_kind` are validation errors; dependency rules are
   diagnostics-only.
-- Engine-scoped resolution diagnostics report unresolved repository-local imports and unmatched
-  repository-like prefixes once per statement node per run with severity `"error"`; they are not
-  suppressed by `allow` or rule `level = "off"`.
+- Engine-scoped resolution diagnostics report unresolved repository-local imports, unmatched
+  repository-like prefixes (`@/` or `~/`), escaping/invalid paths, and ambiguous Rust modules once
+  per statement node per run with severity `"error"`; they are not suppressed by `allow` or rule
+  `level = "off"`.
 - Supported forms include static TypeScript/JavaScript imports/re-exports (including type-only
   edges) and direct Rust `crate::`/`self::`/`super::` `use` paths. Dynamic import/require, CommonJS
   exports, Rust `#[path]`, re-export facades, bare edition paths, manifests, and Rust aliases are

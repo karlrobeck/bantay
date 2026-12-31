@@ -286,10 +286,11 @@ Data and markup rules are tested in `*.test.bantay` files with hermetic virtual 
   is still evaluated. All engine parse/resolution diagnostics are part of the ordered observed
   diagnostic list that test assertions match.
 - `schema(file = p"...")` and `$ref` targets resolve only inside the case virtual repository; schema
-  files must be declared (typically as `support file` entries) and are not evaluated as target
-  documents. `resolve_refs` resolution errors/cycles are included in observed diagnostics.
+  files must be declared as `support file` entries and are not evaluated as target documents. Other
+  `$ref` target files may be target or support files; target files are also evaluated by the target
+  rule. `resolve_refs` resolution errors/cycles are included in observed diagnostics.
 - `[[schemas]]` whole-file mappings are not executed by `bantay test`; test `schema(...)` rules
-  directly. Fixed-output parse checks count HTML5 parse errors as not clean.
+  directly.
 
 See [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing) and
 [Testing examples](https://github.com/karlrobeck/bantay/wiki/Examples-Testing).

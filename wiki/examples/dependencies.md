@@ -88,12 +88,12 @@ rule shared_no_feature_imports_rust {
 }
 ```
 
-In `src/shared/http/client.rs`, `use crate::features::billing::api;` resolves through
-`src/features/billing/api.rs` (or `src/features/billing/api/mod.rs` when both exist, which is
-reported as an ambiguous-module resolution diagnostic). `self::`, `super::`, inline modules, grouped
-`use` trees, `self`, globs, and `as` aliases are resolved by the documented file-convention
-algorithm; `#[path]`, re-export facades, bare edition paths, workspace/custom Cargo targets, and
-macro-generated imports are documented gaps.
+In `src/shared/http/client.rs`, `use crate::features::billing::api;` resolves to
+`src/features/billing/api.rs` or `src/features/billing/api/mod.rs`; if both exist, the module is
+ambiguous and reports a resolution diagnostic. `self::`, `super::`, inline modules (indexed to their
+enclosing file), grouped `use` trees, `self`, globs, and `as` aliases are resolved by the documented
+file-convention algorithm; `#[path]`, re-export facades, bare edition paths, workspace/custom Cargo
+targets, and macro-generated imports are documented gaps.
 
 ## Dependency rule test
 
@@ -112,9 +112,93 @@ test shared_no_feature_imports {
     ),
   },
 
+  invalid "shared imports feature through alias" {
+    file p"src/shared/http/client.ts" = """import { api } from "@/features/billing/api";""",
+    file p"src/features/billing/api.ts" = """export const api = {};""",
+    diagnostic(
+      message = "Shared code must not import feature code.",
+      severity = "warn",
+      path = p"src/shared/http/client.ts",
+      start_line = 1,
+      start_column = 1
+    ),
+  },
+
+  valid "shared contract import is allowed" {
+    file p"src/shared/http/client.ts" = """import { Contract } from "@/features/shared-contract/types";""",
+    file p"src/features/shared-contract/types.ts" = """export interface Contract {}""",
+  },
+
   valid "shared imports shared" {
     file p"src/shared/http/client.ts" = """import { request } from "./request";""",
     file p"src/shared/http/request.ts" = """export const request = {};""",
+  },
+
+  invalid "unmatched repository-like prefix" {
+    file p"src/shared/http/client.ts" = """import { x } from "~/missing/thing";""",
+    diagnostic(
+      message = "Unmatched repository alias prefix in import \"~/missing/thing\" in src/shared/http/client.ts; add [[imports.aliases]] to bantay.toml.",
+      severity = "error",
+      path = p"src/shared/http/client.ts",
+      start_line = 1,
+      start_column = 1
+    ),
+  },
+
+  invalid "invalid absolute import path" {
+    file p"src/shared/http/client.ts" = """import { x } from "/abs/path";""",
+    diagnostic(
+      message = "Import \"/abs/path\" in src/shared/http/client.ts does not resolve inside the repository root.",
+      severity = "error",
+      path = p"src/shared/http/client.ts",
+      start_line = 1,
+      start_column = 1
+    ),
+  },
+}
+```
+
+## Rust dependency rule test and resolution diagnostics
+
+```bantay
+// rules/shared_no_feature_imports_rust.test.bantay
+test shared_no_feature_imports_rust {
+  invalid "shared imports feature" {
+    support file p"src/lib.rs" = """// crate root""",
+    file p"src/shared/http/client.rs" = """use crate::features::billing::api;""",
+    file p"src/features/billing/api.rs" = """pub fn api() {}""",
+    diagnostic(
+      message = "Shared code must not import feature code.",
+      severity = "warn",
+      path = p"src/shared/http/client.rs",
+      start_line = 1,
+      start_column = 1
+    ),
+  },
+
+  valid "shared imports shared" {
+    support file p"src/lib.rs" = """// crate root""",
+    file p"src/shared/http/client.rs" = """use crate::shared::http::request;""",
+    file p"src/shared/http/request.rs" = """pub fn request() {}""",
+  },
+
+  valid "inline module resolves to enclosing file" {
+    support file p"src/lib.rs" = """pub mod inline { pub fn helper() {} }""",
+    file p"src/shared/http/client.rs" = """use crate::inline::helper;""",
+  },
+
+  invalid "ambiguous Rust module layout" {
+    support file p"src/lib.rs" = """// crate root""",
+    file p"src/shared/http/client.rs" = """use crate::features::billing::api;""",
+    file p"src/features/billing/api.rs" = """pub fn api() {}""",
+    file p"src/features/billing/api/mod.rs" = """pub fn api_mod() {}""",
+    diagnostics = 1,
+  },
+
+  invalid "unresolved repository-local Rust import" {
+    support file p"src/lib.rs" = """// crate root""",
+    file p"src/shared/http/client.rs" = """use crate::features::missing::Thing;""",
+    diagnostics = 1,
   },
 }
 ```
@@ -122,7 +206,10 @@ test shared_no_feature_imports {
 Dependency test cases use multi-file target fixtures in a hermetic virtual repository. Multi-file
 `diagnostic(...)` assertions require `path`; `output` and `fix_kind` are invalid for dependency
 cases. Repository `[[imports.aliases]]` entries are loaded in test mode, and resolution runs against
-the virtual repository only. See [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing)
+the virtual repository only. Engine resolution diagnostics are included in the observed diagnostic
+list and can be asserted by count or exact message; see
+[Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies#resolution-test-matrix)
+for the full resolution test matrix, [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing),
 and [Testing examples](https://github.com/karlrobeck/bantay/wiki/Examples-Testing).
 
 ## Direct-only limits

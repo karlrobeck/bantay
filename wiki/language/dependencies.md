@@ -88,12 +88,14 @@ type-only imports, and re-exports with a non-null `source` are edges.
 
 | Language | Supported static edges | Documented gaps (no edge in v0.1.0) |
 | --- | --- | --- |
-| TypeScript / JavaScript | `import ... from "..."`, side-effect `import "..."`, `import type ... from "..."`, `export ... from "..."`, `export * from "..."`, `export * as ns from "..."`, `export type ... from "..."` when `source` is non-null | Dynamic `import()`, CommonJS `require()`, `module.exports`/`exports.x`, TypeScript `import x = require("...")` / `export =` when not lowered to import/export statement nodes, ambient `declare module`, triple-slash `/// <reference path>`, import attributes |
+| TypeScript / JavaScript | `import ... from "..."`, side-effect `import "..."`, `import type ... from "..."`, static imports with import attributes (attributes ignored), `export ... from "..."`, `export * from "..."`, `export * as ns from "..."`, `export type ... from "..."` when `source` is non-null | Dynamic `import()`, CommonJS `require()`, `module.exports`/`exports.x`, TypeScript `import x = require("...")` / `export =` (not represented as import/export statement nodes), ambient `declare module`, triple-slash `/// <reference path>` |
 | Rust | Static `use` leaves from `crate::`, `self::`, and `super::`, including grouped/nested braces, `self`, `*`, `as` aliases, and `pub use` as an import statement | Leading `::` and non-root first segments are `external`; bare edition-2015/2018 crate-local paths, `extern crate`, `#[path]`, re-export facade following, macro-generated imports, Cargo workspace/custom target manifests, and `pub use` visibility metadata |
 
 `export_statement` has no `type_only` field, so `export type ... from` cannot be distinguished from a
 value re-export in v0.1.0. Diagnostics for dependency rules can still be filtered in future work by
-adding `export_statement.type_only`; no such field exists today.
+adding `export_statement.type_only`; no such field exists today. Static imports with import attributes
+(for example `import data from "./data.json" with { type: "json" }`) lower to `import_statement` with
+their `source`; attributes are not represented and the import remains a dependency edge.
 
 ## Resolution model
 
@@ -103,41 +105,54 @@ adding `export_statement.type_only`; no such field exists today.
   (except `.git/`). Files excluded by config `include`/`exclude` or Git-ignore remain resolvable
   targets; `to` clauses may match resolved excluded or ignored target paths. This avoids false
   unresolved diagnostics for imports of generated or ignored files.
+  - The index walk does not follow directory symlinks. A symlinked file inside the repository root
+    is indexed under its repository-relative path only when its resolved target stays inside the
+    root; escaping or broken symlink entries are excluded from the index. Resolving an import that
+    lexically reaches an excluded escaping symlink (or traverses an escaping directory symlink)
+    produces the escape/invalid-path resolution diagnostic.
 - **Importer selection.** Importers are selected repository files in the rule's effective languages,
   using normal selection rules (`include`/`exclude`, `.git/`, Git-ignore). Resolution does not run
   when a dependency rule's effective language set is empty.
 - **Static nodes only.** Resolution runs on static `import_statement`/`export_statement` nodes.
   Statements without a source (`export { a }`) are ignored. No transitive closure, cycle detection,
   layer ordering, reachability, or package metadata analysis runs.
-- **Repository containment.** Paths are POSIX `/`, case-sensitive, and lexically normalized.
-  Absolute paths, backslashes, drive letters, UNC paths, NUL bytes, `..` escapes, and symlink escapes
-  never leave the repository root; escape attempts and invalid repository-local paths produce
-  resolution diagnostics. The resolver matches against the repository index and never probes outside
-  the root or follows symlinks outside the root.
+- **Repository containment and invalid specifiers.** Paths are POSIX `/`, case-sensitive, and
+  lexically normalized. Invalid path syntax is checked **before** external/protocol classification:
+  specifiers with a leading `/` (absolute), a drive-letter prefix, UNC (`\\`) or leading/embedded
+  backslash, or a NUL byte produce the escape/invalid-path resolution diagnostic. `..` escapes and
+  symlink escapes never leave the repository root and produce the same diagnostic category. The
+  resolver matches against the repository index and never probes outside the root.
 - **Specifier classification.** Relative specifiers start with `./` or `../` (or are `.`/`..`).
   Non-relative specifiers match configured aliases; unmatched non-relative specifiers starting with
-  `@/`, `~/`, or `/` produce a resolution diagnostic because they look repository-local. URL schemes
-  (`http:`, `https:`, `node:`, `data:`, and other protocols) and other bare package specifiers are
-  `external` and skipped by repository path clauses.
+  `@/` or `~/` produce the unmatched alias-prefix resolution diagnostic because they look
+  repository-local. Leading `/` was already classified as an invalid absolute path above. URL
+  schemes (`http:`, `https:`, `node:`, `data:`, and other protocols) and other bare package
+  specifiers are `external` and skipped by repository path clauses.
 - **Query and hash suffixes.** `./foo?raw` and `./foo#fragment` are unsupported in v0.1.0 and
   produce a resolution diagnostic.
 
 ### TypeScript and JavaScript
 
-1. **Classify and expand:** relative paths resolve from the importing file's directory; alias
+1. **Classify and expand:** invalid path syntax (leading `/`, drive prefix, UNC/backslash, NUL)
+   reports the escape/invalid-path resolution diagnostic before external classification. Relative
+   paths (`.`, `..`, `./...`, `../...`) resolve from the importing file's directory; alias
    specifiers replace the longest matching raw prefix with its target in one pass (no recursive
-   alias matching); then lexically normalize POSIX segments and reject escapes. A trailing `/` is a
-   directory-only request (index candidates only).
+   alias matching); then lexically normalize POSIX segments and reject `..` escapes. `.`, `..`, and a
+   trailing `/` are directory-only requests (index candidates only).
 2. **Resolve against the full repository file index in this order:**
 
 | Case | Candidate order |
 | --- | --- |
-| Explicit runtime JS extension in a TypeScript importing file | `.js` -> `.ts`, `.tsx`, `.d.ts`, `.js`, `.jsx`; `.jsx` -> `.tsx`, `.d.ts`, `.jsx`; `.mjs` -> `.mts`, `.d.mts`, `.mjs`; `.cjs` -> `.cts`, `.d.cts`, `.cjs` |
+| Explicit runtime JS extension in a TypeScript importing file | `.js` -> `.ts`, `.tsx`, `.d.ts`, `.js`, `.jsx`; `.jsx` -> `.tsx`, `.ts`, `.d.ts`, `.jsx`, `.js`; `.mjs` -> `.mts`, `.d.mts`, `.mjs`; `.cjs` -> `.cts`, `.d.cts`, `.cjs` |
 | Other exact file | The normalized path itself, for any extension (including `.json`, `.css`, `.svg`) |
 | Explicit extension with no match | If TypeScript tried the substitution list above, it already failed; otherwise no extension probing or directory index applies and the import is unresolved |
-| Extensionless specifier | `<path>.<ext>` in order `.ts`, `.tsx`, `.mts`, `.cts`, `.d.ts`, `.d.mts`, `.d.cts`, `.js`, `.jsx`, `.mjs`, `.cjs`, then `<path>/index.<ext>` in the same order |
-| Directory-only trailing-slash specifier | `<path>/index.<ext>` in the same extension order only |
+| Extensionless specifier in a TypeScript importing file | `<path>.<ext>` in order `.ts`, `.tsx`, `.d.ts`, `.js`, `.jsx`, then `<path>/index.<ext>` in the same order |
+| Extensionless specifier in a JavaScript importing file | `<path>.<ext>` in order `.js`, `.jsx`, `.mjs`, `.cjs`, then `<path>/index.<ext>` in the same order |
+| Directory-only specifier (`.`, `..`, or trailing `/`) | `<path>/index.<ext>` only, using the importing file's extension order above |
 
+TypeScript importers never probe extensionless `.mts`/`.cts` or `.d.mts`/`.d.cts`; explicit
+`.mjs`/`.cjs` substitution covers those formats. JavaScript importers never probe TypeScript or
+declaration extensions; explicit `.js`/`.jsx`/`.mjs`/`.cjs` files resolve by exact path.
 3. **Unresolved:** if no candidate exists, report a resolution diagnostic naming the specifier and
    attempted candidates. Unresolved repository-local targets never bypass boundary clauses.
 4. **Not read:** `tsconfig.json` paths/baseUrl, `package.json` exports/main/module/`#imports`,
@@ -146,7 +161,9 @@ adding `export_statement.type_only`; no such field exists today.
 
 Example: `src/shared/http/client.ts` importing `../../features/billing/api` resolves to
 `src/features/billing/api.ts`; importing `@/features/billing/api` with `prefix = "@/"` and
-`target = "src"` resolves to the same target.
+`target = "src"` resolves to the same target. `import "."` or `import ".."` from
+`src/features/billing/client.ts` probes `src/features/billing/index.<ext>` or
+`src/features/index.<ext>` respectively, never a sibling `.ts` file.
 
 ### Rust
 
@@ -171,19 +188,31 @@ paths that rely only on `pub use` re-exports may be unresolved or miss the defin
 
 #### Crate roots and current module
 
-- For `src/main.rs` and `src/bin/*.rs`, that file is the crate root; files under `src/bin/` belong
-  to their bin target root.
-- For other files under a package `src/` directory, the nearest ancestor directory `P` containing
-  `src/lib.rs` or `src/main.rs` supplies the crate root: `src/lib.rs` if present, else
-  `src/main.rs`.
-- Top-level target files `tests/<name>.rs`, `examples/<name>.rs`, and `benches/<name>.rs` are their
-  own crate roots.
+Crate roots are determined by standard Cargo file-layout conventions; Cargo manifests and workspace
+members are not read.
+
+- **Directory-form targets take precedence over package `src/` roots:** `src/bin/<name>/main.rs`,
+  `tests/<name>/main.rs`, `examples/<name>/main.rs`, and `benches/<name>/main.rs` are crate roots. A
+  file inside `<target-dir>/` (for example `src/bin/tool/helper.rs` or `tests/tool/helper.rs`) is
+  attributed to that enclosing `main.rs` root, with `<target-dir>` as the module root directory.
+- **Single-file targets:** `src/main.rs` and `src/bin/*.rs` are their own crate roots with root
+  directories `src` and `src/bin` respectively. Top-level `tests/<name>.rs`, `examples/<name>.rs`,
+  and `benches/<name>.rs` are their own crate roots with the file's parent directory as the root
+  directory.
+- **Package `src/` fallback:** for other files under a package `src/` directory, the nearest ancestor
+  directory `P` containing `src/lib.rs` or `src/main.rs` supplies the crate root: `src/lib.rs` if
+  present, else `src/main.rs`; the root directory is `P/src`.
 - If no root applies, `crate::` paths are unresolved and report a resolution diagnostic.
 - The file's module path derives from its path relative to the crate root file's directory: crate
   root file -> empty; `<root>/<segments>.rs` -> segments; `<root>/<segments>/mod.rs` -> segments.
-  Enclosing inline `module_definition` ancestors append their names as module segments. Inline
-  modules have no separate file; external child modules of an inline module map under the enclosing
-  file's directory plus the inline names.
+  Enclosing inline `module_definition` ancestors (non-null `body`) append their names as module
+  segments.
+- **Inline module index:** inline modules have no separate file. The resolver builds an index from
+  `module_definition` nodes with non-null `body` in all `.rs` files in the repository file index,
+  keyed by logical module path (file module path plus inline names) and mapped to the enclosing
+  repository-relative file path. Support files in test virtual repositories participate in this
+  index. External child modules of an inline module map under the enclosing file's module directory
+  plus the inline names.
 
 #### Path algorithm
 
@@ -191,14 +220,21 @@ paths that rely only on `pub use` re-exports may be unresolved or miss the defin
   `super::` pops one logical module segment (popping past the crate root is unresolved). Leading `::`
   and first segments other than `crate`/`self`/`super` are `external`. Bare edition-dependent local
   paths are not resolved (documented gap).
-- A logical module path `a::b` maps to `<rootdir>/a/b.rs` or `<rootdir>/a/b/mod.rs`; if both exist,
-  report an ambiguous-module resolution diagnostic. The crate root file itself represents the empty
-  module path.
-- To resolve a leaf: try the full logical path as a module file; if absent, resolve the longest
-  non-empty module prefix that maps to a module file and treat the remaining segments as items in
-  that module. If no non-empty module prefix maps and the path has exactly one segment, resolve it to
-  the crate root file (an item in the root). Otherwise report a resolution diagnostic. This is a
-  file-convention approximation; item-vs-module ambiguity is documented.
+- A logical module path `a::b` maps to file candidates `<rootdir>/a/b.rs` and
+  `<rootdir>/a/b/mod.rs`; the crate root file itself represents the empty module path. Inline module
+  index entries map logical module paths to their enclosing file.
+- To resolve a leaf: find the longest logical module prefix that matches either a file-backed module
+  candidate or an inline module index entry (for glob leaves, strip the trailing `::*` first; a
+  `self` leaf resolves its full prefix).
+  - If the longest match identifies multiple different repository-relative files (both `foo.rs` and
+    `foo/mod.rs` exist, or a file module and an inline module declaration collide at the same module
+    path), report an ambiguous-module resolution diagnostic and resolve no edge.
+  - Otherwise the target is the single matching file (the module file or the inline module's
+    enclosing file); any remaining leaf segments are items in that module.
+  - If no non-empty module prefix matches and the leaf has exactly one segment, resolve it to the
+    crate root file (an item in the root). An empty logical path resolves to the crate root file.
+    Otherwise report an unresolved-import resolution diagnostic. This is a file-convention
+    approximation; item-vs-module ambiguity is documented.
 - Resolve grouped/glob/alias leaves independently: a glob leaf `path::*` resolves the module prefix
   before `::*`; a `self` leaf resolves its full prefix; `as` aliases do not change the target. Two
   violating leaves in one statement produce two rule diagnostics at the same span in deterministic
@@ -239,9 +275,11 @@ target = "src/shared"
   `/`, no empty/`.`/`..` segments, no backslash, NUL, or path-pattern metacharacters. It may name a
   file or directory and need not exist at config validation time; missing targets become resolution
   diagnostics when used.
-- Substitution is one pass: join `target` and the remaining specifier (with `/` when the remainder is
-  non-empty, or `target` alone when the remainder is empty). Alias-expanded paths use the same
-  extension/index algorithm as relative paths; the result must stay inside the repository root.
+- Substitution is one pass: join `target` and the remaining specifier with a single `/` when the
+  remainder is non-empty (stripping any leading `/` from the remainder, so prefix `@`, target `src`,
+  and specifier `@/features` produce `src/features`), or `target` alone when the remainder is empty.
+  Alias-expanded paths use the same extension/index algorithm as relative paths; the result must
+  stay inside the repository root.
 - Aliases apply only to TypeScript/JavaScript. Rust aliases are not supported in v0.1.0.
 
 See [Rulebase and configuration](https://github.com/karlrobeck/bantay/wiki/Reference-Rulebase#import-aliases)
@@ -257,18 +295,35 @@ Resolution diagnostics are **engine-scoped**, not rule diagnostics.
   produces no resolution diagnostics). Duplicate reporting across multiple dependency rules is
   suppressed. `allow` clauses never suppress resolution diagnostics.
 - Severity is always `"error"`; the target is the full `import_statement`/`export_statement`/Rust
-  `use` node span, path-qualified by importer file. Stable messages:
+  `use` node span, path-qualified by importer file. Stable message expansions:
+  - `<importer>` is the repository-relative POSIX path of the importing file.
+  - `<specifier>` is the raw `import_statement.source`/`export_statement.source` specifier for
+    TypeScript/JavaScript, the raw specifier for invalid-path/unmatched-prefix diagnostics, and the
+    leaf `specifier.name` for a single unresolved Rust leaf.
+  - `<candidates>` is the comma-space-separated list of repository-relative POSIX file paths in
+    attempted order, with duplicates removed after their first occurrence.
+  - `<module>` is the logical Rust module path relative to the crate root joined with `::` (for
+    example `features::billing::api`, or `inline` for an inline module).
+  - `<a>` and `<b>` are the two colliding repository-relative POSIX file paths in ascending
+    lexicographic order.
+- Stable messages:
   - Unresolved repository-local import:
     `Unresolved repository-local import "<specifier>" in <importer> (tried <candidates>).`
-  - Unmatched repository-like prefix:
+  - Grouped Rust `use` with multiple unresolved leaves (one engine diagnostic for the statement):
+    `Unresolved repository-local imports in <importer>: "<leaf1>", "<leaf2>" (tried <candidates>).`
+    where leaves are in source order and `<candidates>` is the deduplicated union of attempted
+    candidates across those leaves in leaf source order then attempted order.
+  - Unmatched repository-like prefix (only unmatched `@/` or `~/` non-relative specifiers):
     `Unmatched repository alias prefix in import "<specifier>" in <importer>; add [[imports.aliases]] to bantay.toml.`
-  - Escape or invalid path:
+  - Escape or invalid path (including leading `/`, drive prefixes, UNC/backslash paths, NUL, `..`
+    escapes, and symlink escapes):
     `Import "<specifier>" in <importer> does not resolve inside the repository root.`
-  - Ambiguous Rust module layout:
+  - Ambiguous Rust module layout (both `<a>` and `<b>` candidates exist, including inline-module
+    collisions):
     `Ambiguous Rust module "<module>" in <importer>: both <a> and <b> exist.`
-- A grouped Rust `use` statement with multiple unresolved leaves emits one engine diagnostic for the
-  statement listing the unresolved leaves; a resolved forbidden leaf can still produce a rule
-  diagnostic independently.
+- A grouped Rust `use` statement with one unresolved leaf uses the single-import unresolved message;
+  with multiple unresolved leaves it uses the grouped-import message above. A resolved forbidden leaf
+  can still produce a rule diagnostic independently.
 - Resolution diagnostics are included in the ordered diagnostic list observed by tests (see
   [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing)).
 
@@ -276,10 +331,11 @@ Resolution diagnostics are **engine-scoped**, not rule diagnostics.
 
 - Files are processed in ascending repository-relative POSIX path order.
 - Within a file, diagnostics sort by source start byte, then source end byte, then kind (`parse` <
-  `resolution` < `rule`), then rulebase discovery order, then emission order.
-- Within one statement with multiple resolved target edges, rule diagnostics order by resolved target
-  repository path ascending, then leaf source order.
-- Unrelated file/layout diagnostics keep their existing ordering rules.
+  `resolution` < `rule`), then rulebase discovery order, then resolved target repository path
+  ascending (dependency rule diagnostics only), then leaf source order (dependency rule diagnostics
+  only), then emission order.
+- Layout diagnostics order by `require` declaration order; unrelated layout and rule diagnostics keep
+  their existing ordering rules.
 
 ## Validation
 
@@ -332,6 +388,33 @@ test shared_no_feature_imports {
 }
 ```
 
+### Resolution test matrix
+
+Implementation tests should cover these cases (see
+[Dependency examples](https://github.com/karlrobeck/bantay/wiki/Examples-Dependencies) for
+executable examples):
+
+- **TypeScript/JavaScript:** relative extensionless resolution; `.js` -> `.ts`; `.jsx` -> `.tsx`,
+  `.ts`, `.d.ts`, `.jsx`, `.js`; `.d.ts` targets; `.mjs` -> `.mts`/`.d.mts`/`.mjs`; `.cjs` ->
+  `.cts`/`.d.cts`/`.cjs`; index fallback and directory-only `.`/`..`; explicit non-code file; alias
+  longest-prefix, one-pass, and slash-join behavior; alias escape diagnostic; unresolved local;
+  unmatched `@/` and `~/` prefix diagnostics; leading `/`, drive-prefix, UNC/backslash, and NUL
+  invalid-path diagnostics; external bare package/protocol; `export ... from`, `export * from`,
+  `export * as ns from`, and type-only edges; static import attributes remain edges; dynamic
+  `import()`, CommonJS `require()`, and TypeScript import-equals gaps.
+- **Rust:** `crate::` module files in both `foo.rs` and `foo/mod.rs` layouts; `self::` and `super::`;
+  inline-module resolution (`crate::inline::f` resolves to the inline module's enclosing file);
+  grouped `use` with multiple resolved/violating leaves and with multiple unresolved leaves;
+  ambiguous `foo.rs` + `foo/mod.rs` and inline/file collisions; directory-form Cargo targets
+  (`src/bin/tool/main.rs`, `tests/tool/main.rs`, `examples/tool/main.rs`, `benches/tool/main.rs`) and
+  single-file targets; missing crate root; bare edition path gap; `pub use` edges and facade
+  limitation; external crate classification; symlink escape handling.
+- **Policy and diagnostics:** `allow` after `forbid` suppression; multiple matching `forbid` clauses;
+  message fallback to description and synthesized default; `level = "off"` still emits engine
+  resolution diagnostics; deduplication across multiple rules; deterministic ordering across
+  files/statements/kind/rule/target/leaf; exact message assertions for all four resolution message
+  forms.
+
 ## Limitations and prior-art differences
 
 - **Direct edges only:** transitive reachability is not checked. A bypass chain such as
@@ -342,9 +425,10 @@ test shared_no_feature_imports {
   value re-export because `export_statement` has no `type_only` field.
 - **No manifests:** `tsconfig.json`, `package.json`, `Cargo.toml`, custom Rust module paths, and
   Cargo workspace settings are not read. Rust aliases are deferred.
-- **Known Rust approximation:** item-vs-module longest-prefix resolution and unfollowed `pub use`
-  facades can miss or misattribute edges. Query/hash TS/JS imports, TypeScript import-equals, dynamic
-  import/require, CommonJS exports, and re-export facade chains are gaps.
+- **Known Rust approximation:** inline modules are indexed, but item-vs-module longest-prefix
+  resolution and unfollowed `pub use` facades can still miss or misattribute edges. Query/hash TS/JS
+  imports, TypeScript import-equals, dynamic import/require, CommonJS exports, and re-export facade
+  chains are gaps.
 - **No dead-pattern warnings:** a typo in a `forbid`/`allow` pattern silently matches nothing in
   v0.1.0.
 - **No cross-file edits:** dependency rules are diagnostics-only; fixes are future work.

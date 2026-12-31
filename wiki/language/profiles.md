@@ -32,7 +32,8 @@ any YAML document. The table lists the common mechanisms per profile.
 - If the effective language set is empty after intersection, the rule is skipped.
 - Profiles are not mutually exclusive: a document may match more than one profile's detection
   signals. A rule only checks whether its own profile is detected.
-- `profile` is invalid on `files`, `layout`, code-family, and markup-family rules.
+- `profile` is invalid on `files`, `layout`, `dependencies`, code-family, and markup-family rules.
+  `resolve_refs` is invalid on those same non-data-family rules, including `dependencies`.
 
 ## Detection rules
 
@@ -194,7 +195,8 @@ Data and profile rules are tested in `*.test.bantay` files in an isolated virtua
   otherwise the test case fails validation.
 - Rule-level `schema(file = p"...")` checks use the case virtual repository only. Schema existence
   and validity validation is deferred from rule load to case expansion, so the schema file must be
-  declared as a virtual `file` or `support file`; missing or invalid schema files fail with exit 2.
+  declared as a virtual `support file` entry (not a target `file` entry) and is not evaluated as a
+  target document; missing or invalid schema files fail with exit 2.
 - `$ref` resolution uses the virtual repository; `resolve_refs` resolution errors and cycles are
   engine diagnostics included in the ordered observed test diagnostics.
 - `[[schemas]]` whole-file mappings in `bantay.toml` are **not executed** by `bantay test` in

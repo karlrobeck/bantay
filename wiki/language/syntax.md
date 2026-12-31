@@ -1,6 +1,7 @@
 # Syntax
 
-This page is the normative grammar and evaluation model for `.bantay` rule files in v0.1.0.
+This page is the normative grammar and evaluation model for `.bantay` rule files and
+`*.test.bantay` test files in v0.1.0.
 Lexical tokens are defined in [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens);
 reserved words are listed in [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords).
 Path pattern details live in
@@ -375,10 +376,11 @@ is non-empty, all of its languages belong to exactly one family:
   `import_statement`/`export_statement`/Rust `use` node span. Diagnostic severity is the rule's
   effective level. `dependencies` rules are diagnostics-only: no `where`, `register_diagnostic`, `=>`,
   or `fix_kind`.
-- Engine-scoped resolution diagnostics report unresolved repository-local imports and unmatched
-  repository-like prefixes once per statement node per run with severity `"error"`; they are not
-  suppressed by `allow` or rule `level = "off"`. Resolution, aliases, Rust lowering, and limits are
-  specified in [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies).
+- Engine-scoped resolution diagnostics report unresolved repository-local imports, unmatched
+  repository-like prefixes (`@/` or `~/`), escaping/invalid paths, and ambiguous Rust modules once
+  per statement node per run with severity `"error"`; they are not suppressed by `allow` or rule
+  `level = "off"`. Resolution, aliases, Rust lowering, and limits are specified in
+  [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies).
 
 ## Test files
 
@@ -444,8 +446,10 @@ concrete_path        ::= PATH_PATTERN ;
 - `PARAM` is the test-file token `@{name}`; exact `@{name}` placeholders may also appear inside
   `STRING`, `TEXT`, and `PATH_PATTERN` values in parameterized template fields. Write `@@{name}` for
   a literal `@{name}`. Expansion is single-pass after lexing/decoding and before fixture parsing,
-  path validation, or assertion matching. Placeholders are forbidden in `language`, `fixture` paths,
-  names, row keys, and row values. Parameterized templates must reference at least one placeholder.
+  path validation, or assertion matching. The template pass does not scan or substitute `language`,
+  `fixture` paths, names, row keys, or row values; `@{...}` text there is ordinary literal text
+  (concrete-path validation still applies). Parameterized templates must reference at least one
+  placeholder.
 - Every case runs in a hermetic in-memory virtual repository containing only declared target files,
   `support file` entries, and explicitly loaded external fixture files. `pattern` cases use `source`
   plus `path` or one or more target `file` entries; `files` cases require one concrete selector-
@@ -490,8 +494,12 @@ above, is exhaustive for rule files in v0.1.0; the validator rejects:
 - with a non-empty effective language set: `jp"..."` in a non-data rule, `xp"..."` in a non-markup
   rule, or `schema(...)` outside a data-family rule;
 - `schema(...)` in a condition position or `register_diagnostic(...)` in a pattern position;
-- a `schema(...)` call missing `file`, with unknown arguments, an unsupported dialect, a missing or
-  invalid schema file, a remote schema reference, or a schema `$ref` escaping the repository root;
+- a `schema(...)` call missing `file`, with unknown arguments, an unsupported dialect, or a remote
+  schema reference; during normal rule load, a missing or invalid schema file or schema `$ref`
+  escaping the repository root is also a validation error. Under `bantay test`, schema file
+  existence/validity and `$ref` escape checks are deferred to each case's virtual repository and fail
+  as validation errors (exit 2); argument, dialect, and remote-reference checks still run at rule
+  load;
 - `sequential` anywhere except the top-level pattern;
 - `span` in a file/layout rule, both `span` and `path` on one diagnostic call; layout rules cannot
   call `register_diagnostic` at all;
@@ -542,18 +550,19 @@ list is exhaustive together with the lexical rules in
   or file paths, mixing `source` with target `file` entries, mixing target files across families,
   invalid/inconsistent `language` versus path extension, unknown target extensions, `files` candidate
   paths not matching the rule selector, and missing/duplicate layout `entries`;
-- parameterization errors: `parameterized` cases with both/neither `fixture` and `parameters`,
-  non-parameterized cases with `fixture`/`parameters`, empty `parameters` blocks/rows, duplicate
-  inline row names/keys, parameterized templates with no placeholders, invalid `fixture.json`
-  version/keys/duplicate keys/row names/values/names, unknown/missing/unreferenced placeholders,
-  unreferenced defaults, placeholders in forbidden fields, invalid scalar coercion, and
+- parameterization errors: `parameterized` cases with both/neither `fixture` and `parameters` or
+  duplicate `fixture`/`parameters` sources, non-parameterized cases with `fixture`/`parameters`,
+  empty `parameters` blocks/rows, duplicate inline row names/keys, parameterized templates with no
+  placeholders, invalid `fixture.json` version/keys/duplicate keys/row names/values/names,
+  unknown/missing/unreferenced placeholders, unreferenced defaults, invalid scalar coercion, and
   unresolved/invalid span or count values;
 - assertion errors: `valid` with `diagnostic`/`diagnostics`/`output`; `invalid` with neither
   assertion; both `diagnostics` and `diagnostic(...)`; `diagnostics = 0`; empty `diagnostic()` or
   duplicate/unknown arguments; wrong target fields for the rule kind; `fix_kind` outside
   code-family pattern rules; `output` outside code-family pattern rules or with empty/wrong-shape
-  output; multi-file pattern diagnostics missing `path`; `path = null` outside layout;
-  non-concrete/duplicate output paths; and invalid enum values;
+  output; multi-file pattern diagnostics missing `path` or naming a non-target file; diagnostic
+  `path` naming a support file; `output` paths naming non-target or support files; `path = null`
+  outside layout; non-concrete/duplicate output paths; and invalid enum values;
 - path and placement errors: concrete path constraints, path escapes or symlink escapes, missing,
   unreadable, or non-UTF-8 fixture/storage/support/schema files, rule bodies in test files, test
   declarations or test-only entries in rule files, and `*.test.bantay` files treated as rule files

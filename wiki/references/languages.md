@@ -270,7 +270,8 @@ v0.1.0 limits; see [Coverage gaps](#coverage-gaps).
   leaf path from the crate/current scope and `alias` set to the `as` alias or `null` (for example
   `use crate::features::{self, billing::api as api_mod, *};` yields `crate::features`,
   `crate::features::billing::api`, and `crate::features::*`). `pub use` is still an
-  `import_statement` without visibility metadata. No new UAST kinds or fields are added for
+  `import_statement` without visibility metadata. Static imports with import attributes remain
+  `import_statement` edges; attributes are not represented. No new UAST kinds or fields are added for
   dependency rules; see [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) and
   [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies).
 - **Conditionals and matching.** `if` statements/expressions and ternaries all lower to

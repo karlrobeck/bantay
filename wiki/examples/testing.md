@@ -124,7 +124,7 @@ test no_console_log {
 `file p"<logical>" from p"<storage>"` loads a repository fixture from `storage` while presenting it
 at the `logical` path for `$filename`, path conditions, profile detection, and diagnostic paths.
 
-`tests/fixtures/console_log.ts`:
+`tests/fixtures/console_log.ts` contains exactly `console.log("ready");` with no trailing newline:
 
 ```typescript
 console.log("ready");
@@ -186,7 +186,9 @@ test no_console_log {
 ## Data profile tests
 
 The `openapi_operation_summary` rule uses `profile = openapi` and target languages `json` and
-`yaml`. The fixture path `api/openapi.yaml` also participates in profile detection:
+`yaml`. The fixture root `openapi: 3.1.0` triggers content-based `openapi` profile detection;
+fixture paths also participate in path-based profile detection (for example `*.schema.json` or
+Compose filenames):
 
 ```bantay
 // rules/openapi_operation_summary.test.bantay
@@ -273,7 +275,7 @@ rule html_img_requires_alt {
 test html_img_requires_alt {
   invalid "image missing alt" {
     path = p"src/page.html",
-    source = """<img src="logo.png">""",
+    source = """<!DOCTYPE html><img src="logo.png">""",
     diagnostic(
       message = "Add an alt attribute to every image.",
       severity = "warn",
@@ -369,11 +371,24 @@ test test_files_exist {
 
 ## Deterministic CLI output
 
+For the single-file code tests above:
+
 ```text
 $ bantay test rules/no_console_log.test.bantay
 rules/no_console_log.test.bantay
   PASS  accepts logger call
   PASS  reports console.log
+
+2 passed, 0 failed
+```
+
+For the external `fixture.json` parameterized test file (an alternate test file for the same rule):
+
+```text
+$ bantay test rules/no_console_log.test.bantay
+rules/no_console_log.test.bantay
+  PASS  uses fixture.json rows [string literal]
+  PASS  uses fixture.json rows [identifier]
 
 2 passed, 0 failed
 ```

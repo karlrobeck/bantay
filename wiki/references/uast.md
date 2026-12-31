@@ -173,16 +173,25 @@ Its per-language syntax mapping is documented in the
 - `export_statement`: `declaration: node | null`, `specifiers: list<string>`,
   `source: string | null`, `default: boolean`.
 - `module_definition`: `name: identifier`, `body: block | null`, `visibility: string | null`.
+- `attribute`: `name: string`, `arguments: string | null`, `syntax: "attribute" | "decorator"`.
+  `arguments` is raw text inside the attribute/decorator delimiters.
 
-**Import and export lowering for dependency rules.** Dependency resolution is a layer over these
-existing nodes and adds no new UAST kinds or fields in v0.1.0:
+### Import and export lowering
 
-- TypeScript/JavaScript: static `import` statements (including side-effect and `import type`) lower
-  to `import_statement` with `source` and `type_only`; static `export ... from`, `export * from`,
-  and `export type ... from` lower to `export_statement` with non-null `source`. `export_statement`
-  has no `type_only` field, so `export type` cannot be distinguished from a value re-export.
-  Dynamic `import()` and CommonJS `require()` remain `call_expression` gaps; `module.exports` and
-  `exports.x` remain `assignment` gaps.
+Dependency resolution is a layer over these existing nodes and adds no new UAST kinds or fields in
+v0.1.0. See
+[Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies#supported-importexport-forms-and-gaps)
+for the complete dependency edge form matrix and gaps.
+
+- TypeScript/JavaScript: static `import` declarations (including side-effect imports, `import type`,
+  and static imports with import attributes) lower to `import_statement` with `source` and
+  `type_only`; import attributes are not represented and the import remains a dependency edge.
+  Static `export ... from`, `export * from`, `export * as ns from`, and `export type ... from` lower
+  to `export_statement` with non-null `source`. `export_statement` has no `type_only` field, so
+  `export type` cannot be distinguished from a value re-export. Dynamic `import()` and CommonJS
+  `require()` remain `call_expression` gaps; `module.exports` and `exports.x` remain `assignment`
+  gaps; TypeScript `import x = require("...")` / `export =`, ambient `declare module`, and
+  triple-slash `/// <reference path>` are not represented as import/export statement edges.
 - Rust: `use` trees lower to one `import_statement`. `source` is the raw path/tree text after `use`
   and before `;` (for example `crate::features::{billing::api, model}`). `specifiers` contains one
   leaf `import_specifier` per imported leaf: `name` is the full leaf path from the crate/current
@@ -191,11 +200,10 @@ existing nodes and adds no new UAST kinds or fields in v0.1.0:
   `crate::features::billing::api` (alias `api_mod`), and `crate::features::*`. `use crate::x as y;`
   yields leaf `name = "crate::x"`, alias `y`. `pub use` is still an `import_statement`; its
   visibility is not represented (documented gap).
-- Rust `if_expression.test` and `loop_statement.test` remain valid UAST field names because field
-  positions accept contextual identifiers; `test` is not an active keyword and is only a contextual
-  top-level declaration in `*.test.bantay` files.
-- `attribute`: `name: string`, `arguments: string | null`, `syntax: "attribute" | "decorator"`.
-  `arguments` is raw text inside the attribute/decorator delimiters.
+
+**Contextual field names.** Rust `if_expression.test` and `loop_statement.test` remain valid UAST
+field names because field positions accept contextual identifiers; `test` is not an active keyword
+and is only a contextual top-level declaration in `*.test.bantay` files.
 
 ### Types
 

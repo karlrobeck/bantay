@@ -19,7 +19,7 @@ The grammar that consumes these tokens is in
 
 | Token | Lexeme | Notes |
 | --- | --- | --- |
-| `WHITESPACE` | `[ \t\r\n]+` | Insignificant except for token separation and line/column tracking |
+| `WHITESPACE` | Rule files: `[ \t\r\n]+`; test files: `[ \t\n]+` | Insignificant except for token separation and line/column tracking. Rule files use LF line endings but lex a stray CR as whitespace; test files reject carriage returns as lexical errors before trivia |
 | `LINE_COMMENT` | `//` through end of line | `///` is an ordinary line comment; the newline is not part of the comment |
 | `BLOCK_COMMENT` | `/* ... */` | Does not nest; an unterminated block comment is a lexical error |
 
@@ -253,7 +253,7 @@ rule files:
 | Unknown or reserved character outside literals | `;`, `:`, `@` (in rule files), `?`, `#`, bare `/` |
 | Invalid test-file placeholder or delimiter | `@{}`, `@{1x}`, `'x'`, stray `@` in a test file |
 | Raw newline inside a single-line literal | a string, regex, path, JSONPath, or XPath literal split across lines |
-| Carriage return in a test file | CRLF line ending or CR inside `TEXT` |
+| Carriage return in a test file | CRLF line ending or CR anywhere in the test file, including inside `TEXT` |
 | Invalid Unicode scalar escape | `"\u{110000}"` |
 
 Semantic validation of path patterns (empty patterns, absolute paths, `.`/`..` segments, invalid

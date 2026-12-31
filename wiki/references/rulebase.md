@@ -131,10 +131,10 @@ report one diagnostic per violation. They are independent of bundled profiles; s
   `/`, no empty/`.`/`..` segments, no backslash/NUL, and no path-pattern metacharacters. It may name
   a file or directory and need not exist at configuration validation time; missing targets become
   resolution diagnostics when used.
-- Alias substitution is one pass: join `target` and the remaining specifier (with `/` when the
-  remainder is non-empty, or `target` alone when the remainder is empty), then apply the normal
-  TypeScript/JavaScript extension/index resolution algorithm. The result must stay inside the
-  repository root.
+- Alias substitution is one pass: join `target` and the remaining specifier with a single `/` when
+  the remainder is non-empty (stripping any leading `/` from the remainder), or `target` alone when
+  the remainder is empty, then apply the normal TypeScript/JavaScript extension/index resolution
+  algorithm. The result must stay inside the repository root.
 - Aliases apply only to TypeScript/JavaScript specifiers; Rust aliases are not supported in v0.1.0.
   See [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies) for the
   resolution algorithm and diagnostics.
@@ -192,25 +192,37 @@ for profile detection and schema wiring.
 ## Test discovery and `bantay test`
 
 `bantay test [PATH...] [--filter <rule_id>]` runs `*.test.bantay` files in isolated unit-test mode.
+Each test file contains one contextual top-level `test <rule_id> { ... }` declaration and at least
+one case. `test` is not an active keyword and test files add no active keyword (`dependencies` is the
+29th active keyword). The expected-fix assertion field is `output`; `fix` remains reserved.
 
 - **Discovery:** default discovery scans configured `rulebase` directories recursively for
   `*.test.bantay` files in ascending repository-relative lexicographic path order. Explicit
   `PATH...` arguments are resolved relative to the repository root, replace default discovery, and
-  must name `*.test.bantay` files or directories inside the repository root. Symlinks outside the
-  root are rejected; duplicate canonical paths are deduplicated.
+  must exist inside the repository root as `*.test.bantay` files or directories scanned recursively
+  for `*.test.bantay` files. Symlinks outside the root are rejected; duplicate canonical paths are
+  deduplicated; execution order is ascending repository-relative path order regardless of argument
+  order.
 - **Filtering:** `--filter <rule_id>` is repeatable, matches exact target rule IDs, and filters
   execution only after all discovered files are loaded and validated. An unknown filter rule ID or
   a filter matching no test declaration is exit 2.
+- **Fixture paths:** `fixture = p"..."` parameter files and `file`/`support file` storage paths are
+  repository-relative concrete paths resolved from the repository root and confined inside it; the
+  `fixture` path cannot contain placeholders and there is no sidecar auto-discovery.
 - **Validation order:** configuration, the complete rulebase, all discovered test files, referenced
   `fixture.json` files, and virtual schemas are validated before execution. Validation errors exit 2.
 - **Zero tests:** default discovery finding zero test files exits 0 with a deterministic summary;
   explicit paths selecting zero files or a filter matching zero tests is exit 2.
-- **Test isolation:** unit-test mode ignores repository selection (`include`, `exclude`, `.git/`,
-  Git-ignore), config `languages`, config `[rules.<id>].level` overrides, and config-level
-  `level = "off"` gating. Config syntax/keys are still validated, repository `[[imports.aliases]]`
-  entries are loaded for dependency tests, and `[[schemas]]` whole-file mappings are not executed.
-  Fixture languages drive family/snippet/profile validation per case; rule metadata `level = "off"`
-  runs tests with severity `"warn"`.
+- **Test isolation:** each case runs in a fresh hermetic in-memory virtual repository containing only
+  its declared target files, `support file` entries, and explicitly loaded external fixtures; test
+  mode writes no files and does not scan repository source files. Unit-test mode ignores repository
+  selection (`include`, `exclude`, `.git/`, Git-ignore), config `languages`, config
+  `[rules.<id>].level` overrides, and config-level `level = "off"` gating. Config syntax/keys are
+  still validated, repository `[[imports.aliases]]` entries are loaded for dependency tests, and
+  `[[schemas]]` whole-file mappings are not executed. Target fixture languages are validated against
+  rule metadata `languages` and profile compatibility per case (see
+  [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing#test-isolation-and-configuration));
+  rule metadata `level = "off"` runs tests with severity `"warn"`.
 - **Output and exit codes:** deterministic human-readable stdout with repository-relative source
   locations and expected/actual diffs; errors on stderr; no timestamps, durations, absolute paths,
   or TTY-dependent colors. Exit `0` all selected tests passed, `1` test assertion/fix failure, `2`

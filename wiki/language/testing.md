@@ -4,8 +4,10 @@ bantay's v0.1.0 test model validates a rule against small, targeted fixtures bef
 repository. Tests live in separate `*.test.bantay` files and run through the dedicated `bantay test`
 subcommand in an isolated, in-memory test mode.
 
-The normative test-file grammar and validation errors are in
-[Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax#test-files); tokens are defined in
+The normative test-file grammar is in
+[Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax#test-files); validation errors are
+in [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax#test-file-validation-errors)
+and summarized below. Tokens are defined in
 [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens). This page defines the test
 model, fixtures, assertions, and CLI contract.
 
@@ -62,8 +64,9 @@ Parameterized templates use `@{name}` placeholders:
   `support file` logical/storage paths, `entries`, `output` texts and paths, `diagnostic(...)` fields
   (`message`, `severity`, `path`, `start_line`, `start_column`, `end_line`, `end_column`,
   `fix_kind`), and `diagnostics` count.
-- Placeholders are forbidden in `language`, `fixture` paths, declaration/case names, row names, row
-  keys, and row values.
+- The template pass does not scan or substitute `language`, `fixture` paths, declaration/case
+  names, row names, row keys, or row values; any `@{...}` text there is ordinary literal text
+  (concrete-path validation still applies to path fields).
 
 ## Fixture source modes and virtual repository
 
@@ -84,6 +87,9 @@ are never visible to the tested rule.
   repository. Schema existence and validity checks for `schema(...)` are deferred from rule load
   time to each test case; a missing or invalid schema or referenced virtual file in a case is a
   validation error (exit 2).
+- Schema files referenced by `schema(...)` must be declared as `support file` entries (not target
+  `file` entries) so they are not evaluated as target documents. Other `$ref` target files may be
+  target or support files; target files are also evaluated by the target rule.
 - `support file` entries participate in schema/`$ref`/import resolution but are not evaluated by the
   target rule.
 - `[[schemas]]` whole-file mappings in `bantay.toml` are **not executed** by `bantay test` in
@@ -118,8 +124,8 @@ are never visible to the tested rule.
 - For single-file cases, `diagnostic(path = ...)` is optional and must equal the case file path when
   supplied. For multi-file cases, every `diagnostic(...)` must include `path = p"..."` identifying
   the producing virtual target file.
-- Duplicate singleton entries (`language`, `path`, `source`, `diagnostics`, `output`, `entries`) and
-  duplicate logical file paths are validation errors.
+- Duplicate singleton entries (`language`, `path`, `source`, `diagnostics`, `output`, `entries`,
+  `fixture`, `parameters`) and duplicate logical file paths are validation errors.
 
 ### `files` rules
 
@@ -142,10 +148,29 @@ are never visible to the tested rule.
   repository-level (no-path) wildcard diagnostic; omitting `path` leaves it unconstrained.
 - Layout diagnostics are ordered by `require` declaration order.
 
+### `dependencies` rules
+
+- Dependency test cases use one or more target `file` entries (multi-file mode, inline or external
+  logical/storage form) and optional `support file` entries. Case-level `source`, `path`,
+  `language`, `entries`, `output`, and `fix_kind` are invalid.
+- Each target file's language is inferred from its logical path extension (code languages only);
+  target files must belong to the code family.
+- Resolution runs against the case's hermetic virtual repository index. Repository
+  `[[imports.aliases]]` entries from `bantay.toml` are loaded, but alias targets and resolved modules
+  must be declared in the case. The real repository file index is not consulted.
+- Every multi-file dependency `diagnostic(...)` assertion requires `path = p"..."` identifying the
+  importing virtual file and may assert `message`, `severity`, span fields, and `path`; `fix_kind`
+  and `output` are invalid. Engine resolution diagnostics are included in the observed diagnostic
+  list and can be asserted with `diagnostic(...)` or `diagnostics = N`.
+
 ## Parameterized cases and `fixture.json`
 
 A `parameterized` case expands each parameter row into one complete test case; there is no Cartesian
-product expansion. Generated display names use `<template case name> [<row name>]`.
+product expansion. Generated display names use `<template case name> [<row name>]`. Generated cases
+follow the external `fixture.json` `rows` array order or the inline `row` declaration order; this
+order drives execution and output. `fixture` paths are explicit, concrete repository-relative paths
+inside the repository root; there is no implicit sidecar discovery and no placeholder expansion in
+the `fixture` path.
 
 - A parameterized case must contain exactly one parameter source: `fixture = p"concrete/path.json"`
   or an inline `parameters { row "name" { key = value, ... }, ... }` block. Non-parameterized cases
@@ -214,7 +239,9 @@ Ordering is deterministic:
 - Pattern and dependency rules process target files in ascending repository-relative POSIX path
   order.
 - Within a file, diagnostics sort by source start byte, then source end byte, then kind (`parse` <
-  `resolution` < `rule`), then declaration/emission order.
+  `resolution` < `rule`), then rulebase discovery order, then resolved target repository path
+  ascending (dependency rule diagnostics only), then leaf source order (dependency rule diagnostics
+  only), then emission order.
 - `files` cases have one candidate; `layout` diagnostics follow `require` declaration order.
 
 ### `valid` and `invalid`
@@ -256,8 +283,7 @@ validation errors. See the fixture matrix for per-rule-kind field restrictions.
   order (start byte ascending, then end byte ascending, then emission order). Both `"safe"` and
   `"unsafe"` rewrites apply; `fix_kind` assertions check labels only.
 - Overlapping or conflicting rewrite spans fail the case as a test failure (exit 1) with a clear
-  message. Fixed output must parse cleanly without parser error diagnostics; HTML5 parse errors count
-  as not clean.
+  message. Fixed output must parse cleanly without parser error diagnostics for the code language.
 - `output` and `fix_kind` assertions are invalid for data/markup pattern rules and for `files`,
   `layout`, and `dependencies` rules.
 
@@ -304,9 +330,19 @@ validation errors. See the fixture matrix for per-rule-kind field restrictions.
   `languages`, config `[rules.<id>].level` overrides, and config-level `level = "off"` gating.
 - Config file syntax/keys are still validated, and `[[imports.aliases]]` entries from `bantay.toml`
   are loaded for dependency-rule tests. `[[schemas]]` whole-file mappings are not executed.
-- Each case's target fixture languages determine the effective languages used for
-  family/snippet/profile validation. Profile rules require at least one target fixture document
-  detected as the profile; otherwise the case fails validation.
+- Test-mode language formula: for each case, let `F` be the set of target fixture languages inferred
+  from logical path extensions (or explicit `language` for an inline `source` case); support files
+  are excluded.
+  - If the rule declares `languages`, effective test languages are the declared languages (config
+    `languages` is ignored), and every language in `F` must belong to that set; otherwise the case
+    fails validation.
+  - If the rule omits `languages`, effective test languages are `F`; `F` must be non-empty and, for
+    `pattern` rules, belong to one family. Profile rules require `F` to be profile-compatible and at
+    least one target fixture document detected as the profile; otherwise the case fails validation.
+  - `dependencies` rules use their declared code-only `languages`, or all three code languages when
+    omitted; every language in `F` must be a code language.
+  - A rule declaring `languages = []` has an empty declared set; any target fixture language fails
+    the declared-set check, so test cases cannot execute for an empty declared set.
 - Rule metadata `level = "off"` runs tests with severity `"warn"`, since `"off"` is not a diagnostic
   severity. Other metadata levels and `register_diagnostic` severity overrides apply normally.
 
@@ -325,19 +361,21 @@ Test files, fixture files, and test mode reject:
   files across families, invalid/inconsistent `language` versus path extension, unknown target
   extensions, `files` candidate paths not matching the rule selector, and missing/duplicate layout
   `entries`.
-- Parameterization: `parameterized` cases with both/neither `fixture` and `parameters`,
-  non-parameterized cases with `fixture`/`parameters`, empty `parameters` blocks or rows, duplicate
-  inline row names/keys, and parameterized templates with no placeholders.
+- Parameterization: `parameterized` cases with both/neither `fixture` and `parameters` or duplicate
+  `fixture`/`parameters` sources, non-parameterized cases with `fixture`/`parameters`, empty
+  `parameters` blocks or rows, duplicate inline row names/keys, and parameterized templates with no
+  placeholders.
 - `fixture.json`: invalid version, unknown keys, duplicate object keys, invalid/duplicate/empty row
   names, empty rows array, non-scalar/null/exponent values, and invalid parameter names.
-- Placeholders: unknown/missing/unreferenced placeholders, unreferenced defaults, placeholders in
-  forbidden fields, invalid scalar coercion, and unresolved/invalid span or count values.
+- Placeholders: unknown/missing/unreferenced placeholders, unreferenced defaults, invalid scalar
+  coercion, and unresolved/invalid span or count values.
 - Assertions: `valid` with `diagnostic`/`diagnostics`/`output`; `invalid` with neither assertion; both
   `diagnostics` and `diagnostic(...)`; `diagnostics = 0`; empty `diagnostic()` or duplicate/unknown
   arguments; wrong target fields for the rule kind; `fix_kind` outside code-family pattern rules;
   `output` outside code-family pattern rules or with an empty/wrong-shape output; multi-file pattern
-  diagnostics missing `path`; `path = null` outside layout; non-concrete/duplicate output paths; and
-  invalid enum values.
+  diagnostics missing `path` or naming a non-target file; diagnostic `path` naming a support file;
+  `output` paths naming non-target or support files; `path = null` outside layout;
+  non-concrete/duplicate output paths; and invalid enum values.
 - Paths: globs, captures, or alternations where concrete paths are required; invalid concrete paths;
   fixture/storage/support/schema/referenced paths escaping the repository root; symlink escapes; and
   missing, unreadable, or non-UTF-8 files.
@@ -361,7 +399,7 @@ Test files, fixture files, and test mode reject:
 ## Related pages
 
 - [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax#test-files) — test-file grammar
-  and validation errors
+  and [validation errors](https://github.com/karlrobeck/bantay/wiki/Language-Syntax#test-file-validation-errors)
 - [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens) —
   `TEXT`/`PARAM` tokens and lexical rules
 - [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords) — contextual test
