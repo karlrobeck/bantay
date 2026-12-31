@@ -8,6 +8,17 @@ An all-in-one rule enforcer and linter for your codebase, powered by a custom fi
 
 > bantay is under early development; the CLI is still being built.
 
+## Documentation
+
+The v0.1.0 language specification lives in the [bantay wiki](https://github.com/karlrobeck/bantay/wiki):
+
+- [Language overview](https://github.com/karlrobeck/bantay/wiki/Language-Overview)
+- [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens) and
+  [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords)
+- [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) and
+  [supported languages](https://github.com/karlrobeck/bantay/wiki/Reference-Languages)
+- [File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions)
+
 ## Installation
 
 Prebuilt binaries for Linux, macOS, and Windows are published on the
