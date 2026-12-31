@@ -1,0 +1,221 @@
+# Syntax
+
+This page is the normative grammar and evaluation model for `.bantay` rule files in v0.1.0.
+Lexical tokens are defined in [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens);
+reserved words are listed in [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords).
+Path pattern details live in
+[File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions).
+
+## Files and comments
+
+- A `.bantay` file is UTF-8 with LF line endings and contains **exactly one** `rule` declaration.
+- Whitespace and newlines are insignificant; tokens are separated by whitespace or delimiters where
+  required.
+- Line comments start with `//` and run to the end of the line. Block comments are `/* ... */` and
+  do not nest. `///` is an ordinary line comment in the DSL (it has no doc-comment meaning).
+- Trailing commas are allowed in `[...]` lists, `{...}` item lists, argument lists, and after the
+  rule body.
+
+## Rule structure
+
+```ebnf
+rule_file      ::= rule_decl EOF ;
+
+rule_decl      ::= "rule" IDENT "{" (meta_entry ",")* rule_binding ","? "}" ;
+
+meta_entry     ::= "title" "=" STRING
+                 | "description" "=" STRING
+                 | "level" "=" STRING
+                 | "languages" "=" "[" (language_id ("," language_id)*)? ","? "]"
+                 | "tags" "=" "[" (STRING ("," STRING)*)? ","? "]" ;
+
+rule_binding   ::= "pattern" pattern
+                 | "files" PATH_PATTERN "where" "{" conditions "}"
+                 | "layout" "{" layout_items "}" ;
+
+layout_items   ::= layout_item ("," layout_item)* ","? ;
+layout_item    ::= "require" PATH_PATTERN ("message" "=" STRING)? ;
+```
+
+- `rule` is followed by the rule ID (`IDENT`), conventionally snake_case and equal to the file name
+  without `.bantay`.
+- Each `meta_entry` must be followed by a comma. Entries may be omitted; metadata may appear in any
+  order before the single rule body.
+- A rule has **exactly one** body: `pattern`, `files`, or `layout`.
+- `language_id` is one of `rust`, `typescript`, or `javascript`. Language identifiers are validated
+  contextually; unknown identifiers are an error.
+
+### Metadata
+
+| Key | Type | Default | Applies to | Meaning |
+| --- | --- | --- | --- | --- |
+| `title` | string | rule ID | all rules | Human-readable rule name |
+| `description` | string | empty | all rules | Longer explanation of what the rule enforces |
+| `level` | string | `"warn"` | all rules | Default diagnostic level: `"error"`, `"warn"`, `"info"`, `"hint"`, or `"off"` |
+| `languages` | list of language IDs | config `languages` (all supported) | code rules only | Target languages for the rule |
+| `tags` | list of strings | `[]` | all rules | Labels for organizing and filtering rules |
+
+`level = "off"` disables the rule; it is normally set in `bantay.toml` rather than in the rule file.
+`languages` metadata on a `files` or `layout` rule is a validation error; file conventions are
+language-agnostic and select paths with path patterns.
+
+## Pattern grammar
+
+```ebnf
+pattern        ::= rewrite ;
+rewrite        ::= postfix ("=>" (postfix | "."))? ;
+postfix        ::= primary ( "as" METAVAR
+                          | "where" "{" conditions "}"
+                          | "limit" INT )* ;
+
+primary        ::= "not" primary
+                 | "maybe" primary
+                 | "contains" primary
+                 | "within" primary
+                 | "after" primary
+                 | "before" primary
+                 | ( "and" | "or" ) "{" (pattern ("," pattern)*)? ","? "}"
+                 | ( "any" | "some" | "every" ) "{" pattern "}"
+                 | "if" "(" condition ")" primary ("else" primary)?
+                 | "bubble" ("(" METAVAR ("," METAVAR)* ")")? "{" pattern "}"
+                 | "sequential" "{" (pattern ("," pattern)*)? ","? "}"
+                 | "range" "(" named_args ")"
+                 | "program" "(" (field ("," field)*)? ","? ")"
+                 | node_pattern
+                 | builtin_call
+                 | snippet
+                 | PATH_PATTERN
+                 | regex_pattern
+                 | STRING
+                 | NUMBER
+                 | BOOL
+                 | "null"
+                 | METAVAR
+                 | "."
+                 | list_literal
+                 | "(" pattern ")" ;
+
+node_pattern   ::= IDENT "(" (field ("," field)*)? ","? ")" ;
+field          ::= IDENT "=" pattern ;
+
+builtin_call   ::= IDENT "(" (named_arg ("," named_arg)*)? ","? ")" ;
+named_arg      ::= IDENT "=" value ;
+
+snippet        ::= SNIPPET | LANGUAGE_SNIPPET ;
+regex_pattern  ::= REGEX ("(" (METAVAR ("," METAVAR)*)? ")")? ;
+list_literal   ::= "[" (value ("," value)*)? ","? "]" ;
+
+value          ::= STRING | NUMBER | BOOL | "null" | METAVAR | PATH_PATTERN
+                 | list_literal | value "[" ("-")? INT "]" ;
+named_args     ::= named_arg ("," named_arg)* ","? ;
+```
+
+`IDENT "(" ... ")"` is a UAST node pattern unless the identifier is a built-in call name
+(`register_diagnostic`). Node kinds and fields are defined in
+[UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST). `program(...)` is the root node
+pattern and is equivalent to matching the UAST `program` kind. `BOOL` is `true` or `false`;
+`NUMBER` is an integer or decimal literal; `INT` is its integer production.
+
+## Conditions grammar
+
+```ebnf
+conditions     ::= condition ("," condition)* ","? ;
+
+condition      ::= "!" condition
+                 | "and" "{" conditions "}"
+                 | "or" "{" conditions "}"
+                 | "if" "(" condition ")" "{" conditions "}" ("else" "{" conditions "}")?
+                 | postfix "<:" pattern
+                 | METAVAR "=" value
+                 | METAVAR "+=" value
+                 | METAVAR "=>" (pattern | ".")
+                 | builtin_call ;
+```
+
+- `$x <: pattern` matches the value bound to `$x` (or a value expression) against a pattern. String
+  patterns compare exact text; regex patterns match the full text; path patterns match normalized
+  repository paths and bind `{capture}` names as metavariables.
+- `! condition` negates a condition. `and { ... }` requires all conditions; `or { ... }` requires
+  any condition. Conditions in a `where` block are separated by commas and must all hold for the
+  enclosing pattern to match.
+- `$x = value` assigns a value; `$x += value` appends to a list or concatenates a string.
+- `$x <: not (p"..." where { ... })` guards a path pattern with conditions on its captures.
+- `register_diagnostic(...)` is a built-in condition that reports a diagnostic when evaluation
+  reaches it.
+
+## Evaluation semantics
+
+### Code rules (`pattern`)
+
+- **Language set.** The rule's effective languages are its `languages` metadata when present,
+  otherwise the configured `languages` (default: all three supported languages). A **bare backtick
+  snippet** is valid only when the effective language set contains exactly one language. Rules
+  targeting several languages must use language-tagged snippets (`typescript"..."`) and/or UAST
+  node patterns. A language-tagged snippet must name a language in the effective language set.
+- **Matching.** The top-level pattern is tested against every UAST node of the file in top-down,
+  source order. A match succeeds when the pattern matches and all `where` conditions hold. Use
+  `program(...)` or `contains`/`within` when a pattern must match the whole file or a relationship
+  between nodes.
+- **Diagnostics.** `register_diagnostic(span = <node>, message = "...", severity = "...", fix_kind = "...")`
+  requires `span` (a metavariable bound to a UAST node) and `message`. `severity` defaults to the
+  rule's effective level. A code rule must contain at least one `register_diagnostic` call; matches
+  without a diagnostic report nothing.
+- **Fixes.** `=>` rewrites the matched source span with the replacement snippet (or a metavariable
+  bound to a snippet/text). `=> .` deletes the matched span. `fix_kind` (`"safe"` or `"unsafe"`,
+  default `"unsafe"`) describes the fix's safety. In a single-language rule, the replacement may be
+  a bare backtick snippet. In a multi-language rule, rewrites must use a language-tagged snippet and
+  apply only when the file's language matches the tag; the recommended form is one language arm per
+  target language (see [Rules](https://github.com/karlrobeck/bantay/wiki/Language-Rules)).
+- **Scoping.** Metavariables are scoped to the whole rule. A metavariable retains its first binding;
+  reusing it requires the same value. `bubble { ... }` creates a fresh scope, and
+  `bubble($x, ...) { ... }` lets listed metavariables keep their outer bindings. Captures from path
+  patterns are bound the same way.
+- **Predefined metavariables.** `$program` is the file's root `program` node. `$filename` is the
+  file's repository-relative POSIX path (a path value). Metavariables beginning with `$bantay_` are
+  reserved.
+- **Modifiers.** `limit N` caps matches of the preceding pattern to the first `N` matches per file.
+  `range(start_line = 1, end_line = 3, start_column = 1, end_column = 1)` matches nodes
+  intersecting the given 1-based line/column range. `sequential { ... }` is allowed only as the
+  top-level pattern and applies its steps in order.
+
+### File rules (`files`)
+
+- `files <path-pattern> where { conditions }` evaluates each selected repository **file** whose
+  repository-relative path matches the selector. Directories are not selected; use `layout` for
+  directory requirements.
+- Conditions are evaluated in order. The rule reports when all conditions hold, so violations are
+  normally expressed with a negated condition (`! $filename <: ...` or
+  `$filename <: not (p"..." where { ... })`) followed by `register_diagnostic(path = ..., message = ...)`.
+- `register_diagnostic` in file rules requires `path` (a path value: `$filename` or a `p"..."` path
+  literal) and `message`; `span` is invalid. `severity` defaults to the rule's effective level.
+- File rules are **diagnostics only** in v0.1.0: `fix_kind` and `=>` are invalid here.
+- `languages` metadata is invalid on file rules.
+
+### Layout rules (`layout`)
+
+- `layout { require <path-pattern> (message = "...")?, ... }` runs once per repository.
+- Each `require` succeeds when at least one repository entry (file or directory) matches the path
+  pattern. An unmatched `require` reports a diagnostic with the rule's effective level and that
+  item's `message` (or `description` when omitted).
+- `require` accepts globs and alternations but **not** captures; captures in a `require` pattern are
+  a validation error. Capturing patterns are for `files` selectors and conditions.
+- Diagnostics for concrete required paths target that path. Requirements using wildcards are
+  repository-level diagnostics.
+
+## Validation errors
+
+Rule files are validated before evaluation. v0.1.0 rejects:
+
+- a file with zero or more than one `rule` declaration, or a duplicate rule ID in a rulebase;
+- unknown metadata keys, unknown language identifiers, or wrong value types;
+- more than one rule body, or none;
+- a `files`/`layout` rule that sets `languages`;
+- a code or `files` rule with no `register_diagnostic` call, or a `layout` rule with no `require`;
+- bare backtick snippets in a rule whose effective language set does not have exactly one language;
+- a language-tagged snippet whose language is not in the rule's effective language set;
+- `span` in a file/layout rule, `path` in a code rule, or both on one call;
+- `fix_kind` or `=>` in a file/layout rule, or `=>` in a `layout` block;
+- captures inside a `layout` `require` path pattern;
+- invalid path patterns (empty, absolute, `.`/`..` segments, duplicate `/`, unknown escapes);
+- unknown keywords, tokens, UAST node kinds, or fields (UAST fields are checked against
+  [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST)).

@@ -1,0 +1,207 @@
+# Tokens
+
+This page lists every token recognized in `.bantay` rule files in v0.1.0. Tokens are defined with
+regular expressions where applicable. Keywords are lexed as identifiers and matched
+case-sensitively; see [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords) for
+the reserved word list. The grammar that consumes these tokens is in
+[Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax).
+
+- Rule files are UTF-8; tokens carry 0-based byte offsets and 1-based line/column positions.
+- Snippet, regex, string, and path-pattern bodies have their own contents; DSL keywords and
+  comments are not recognized inside them (except metavariable placeholders in snippets).
+
+## Trivia
+
+| Token | Lexeme | Notes |
+| --- | --- | --- |
+| `WHITESPACE` | `[ \t\r\n]+` | Insignificant except for token separation and line/column tracking |
+| `LINE_COMMENT` | `//` through end of line | `///` is an ordinary line comment; the newline is not part of the comment |
+| `BLOCK_COMMENT` | `/* ... */` | Does not nest; an unterminated block comment is a lexical error |
+
+## Identifiers and keywords
+
+| Token | Lexeme | Notes |
+| --- | --- | --- |
+| `IDENT` | `[A-Za-z_][A-Za-z0-9_]*` | Rule IDs, metadata keys, named arguments, UAST kinds and fields, language IDs, keywords before keyword recognition |
+| Keywords | `IDENT` matching a reserved word | There are 28 active keywords and a reserved-for-future list; see [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords) |
+
+Identifiers are ASCII in v0.1.0. Hyphens are not valid in identifiers (the rule ID
+convention is snake_case). Language IDs (`rust`, `typescript`, `javascript`) are contextual
+identifiers, not reserved keywords.
+
+## Metavariables
+
+| Token | Lexeme | Notes |
+| --- | --- | --- |
+| `METAVAR` | `$` followed by `[A-Za-z_][A-Za-z0-9_]*`, or `${` `[A-Za-z_][A-Za-z0-9_]*` `}` | `$message`, `${name}Class`; binds or references a capture |
+| `ANON_METAVAR` | `$_` | Anonymous capture; matches without binding |
+| `SPREAD_METAVAR` | `$...` | Spread capture; zero or more nodes where a list is accepted |
+
+- `$program` and `$filename` are predefined metavariables (root UAST node and current
+  repository-relative path).
+- Metavariables whose name starts with `bantay_` (`$bantay_*`) are reserved for the implementation.
+- `$name` and `${name}` are equivalent naming forms; the braced form disambiguates a name adjacent
+  to identifier characters. `${_}` is not valid (use `$_`).
+- In path patterns, `{name}` captures bind the metavariable `$name`; they are not separate tokens.
+- A `$` not followed by a valid metavariable form is a lexical error.
+
+## Literals
+
+### Strings
+
+| Token | Lexeme | Notes |
+| --- | --- | --- |
+| `STRING` | `"..."` | Single-line; escapes below; used for metadata text, messages, literal patterns, and named-argument values |
+
+| Escape | Meaning |
+| --- | --- |
+| `\"` | Double quote |
+| `\\` | Backslash |
+| `\n` | Newline (U+000A) |
+| `\r` | Carriage return (U+000D) |
+| `\t` | Horizontal tab (U+0009) |
+| `\0` | Null character (U+0000) |
+| `\u{HEX}` | Unicode scalar value; 1–6 hexadecimal digits, must be a valid scalar value |
+
+Any other escape sequence is a lexical error, as is an unescaped newline inside a string.
+
+### Snippets
+
+| Token | Lexeme | Notes |
+| --- | --- | --- |
+| `SNIPPET` | `` `...` `` | Target-language code; may span multiple lines; allowed only when the rule's effective language set has exactly one language |
+| `LANGUAGE_SNIPPET` | `rust"..."`, `typescript"..."`, or `javascript"..."` (no whitespace between the language ID and `"`) | Target-language code tagged with its language; single-line; valid in multi-language rules and anywhere a snippet is accepted |
+
+Inside a backtick snippet:
+
+- `\``, `\$`, and `\\` escape a backtick, a dollar sign, and a backslash respectively. All other
+  backslashes are literal characters passed to the target-language parser.
+- Unescaped `$name`, `${name}`, `$_`, and `$...` are metavariable placeholders extracted before the
+  snippet is parsed in the target language.
+- Unescaped `//`, `/*`, backticks, and keywords are target-language text, not DSL syntax.
+
+Inside a language-tagged snippet:
+
+- `\"`, `\$`, and `\\` are the recognized escapes; all other backslashes are literal.
+- Unescaped `$name`, `${name}`, `$_`, and `$...` are metavariable placeholders.
+- Raw newlines are not allowed.
+
+A snippet whose language tag is not one of the rule's effective languages is a validation error.
+Both snippet forms are lowered to the [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST).
+
+### Regular expressions
+
+| Token | Lexeme | Notes |
+| --- | --- | --- |
+| `REGEX` | `r"..."` | Single-line regular expression passed verbatim to the Rust regex engine |
+
+- The only escape recognized by the lexer is `\"`, denoting a literal quote character inside the
+  regex. Any other backslash is copied together with the following character unchanged.
+- An optional capture list follows the literal: `r"..."($a, $b)`. Groups are bound positionally to
+  the listed metavariables; the number of listed metavariables must equal the number of capturing
+  groups in the regex. Use non-capturing groups `(?:...)` when a group is needed only for grouping.
+- Unescaped newlines are not allowed inside a regex literal; use the regex escape `\n`.
+- Regex matching is full-text (anchored at both ends of the value).
+
+### Path patterns
+
+| Token | Lexeme | Notes |
+| --- | --- | --- |
+| `PATH_PATTERN` | `p"..."` | Repository-relative POSIX path pattern for file and layout rules and path conditions |
+
+- Path-pattern contents are interpreted by the path matcher: literals, `*`, `?`, `**` segments,
+  `{a,b}` alternations, and `{name}` captures.
+- Escapes recognized by the lexer: `\"`, `\\`, `\*`, `\?`, `\{`, `\}`, `\[`, `\]`; any other
+  escape is a lexical error.
+- Raw newlines are not allowed.
+- The full semantics, capture rules, and validation rules are in
+  [File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions).
+
+### Numbers, booleans, and null
+
+| Token | Lexeme | Notes |
+| --- | --- | --- |
+| `NUMBER` | `[0-9]+` or `[0-9]+\.[0-9]+` | Integers and decimals; no sign, exponent, underscores, or radix prefixes in v0.1.0 |
+| `INT` | Integer production of `NUMBER` | Expected by `limit` and list indices |
+| `BOOL` | `true` or `false` | Keywords |
+| `NULL` | `null` | Keyword |
+
+Negative numbers are written with the `-` operator followed by a number (`-1`). A leading `+` is
+not recognized. A decimal requires digits on both sides of `.`.
+
+## Punctuation
+
+| Token | Usage |
+| --- | --- |
+| `(` `)` | Grouping, node patterns, built-in calls, parameter lists, `range(...)` |
+| `{` `}` | Rule body, `where` block, `layout` block, combinator blocks, snippet/path bodies |
+| `[` `]` | List literals (`languages`, `tags`, values), list indexing |
+| `,` | Separator in rule metadata, argument lists, list literals, combinator items, condition blocks, layout items; trailing comma allowed |
+| `.` | Empty pattern/deletion marker on the right of a rewrite (`=> .`) |
+
+## Operators
+
+| Token | Meaning |
+| --- | --- |
+| `=>` | Rewrite: `pattern => replacement`, `pattern => .`, or a rewrite condition `$x => replacement` |
+| `<:` | Match: `value <: pattern` inside a condition |
+| `=` | Metadata value, node field binding, named argument, metavariable assignment, or layout `message` |
+| `+=` | Append to a list or concatenate to a string bound to a metavariable |
+| `!` | Negates a condition (`! condition`) |
+| `-` | Unary minus for negative numbers/indices (`-1`) |
+
+`not` (a keyword) negates patterns; `!` negates conditions. They are not interchangeable.
+
+## Reserved tokens and characters
+
+The following characters are not valid in v0.1.0 outside strings, snippets, regexes, path patterns,
+and comments. They are reserved so future syntax can introduce them without breaking existing rule
+files:
+
+| Character | Reserved for |
+| --- | --- |
+| `;` | Statement terminators |
+| `:` | Map/key-value literals and annotations |
+| `@` | Annotations |
+| `?` | Optional/conditional syntax |
+| `\|` `&` | Symbolic boolean operators |
+| `#` | Attributes |
+| `~` | Future operators |
+| `+` | Arithmetic/concatenation operator (only `+=` is valid) |
+| `/` | Division (only comments `//` and `/*` use `/`) |
+| `%` | Modulo |
+| `<` `>` | Comparison/operators (only `<:` and `=>` are valid) |
+| `'` | Single-quoted strings |
+| `\` | Escapes only inside string-like literals |
+
+## Disambiguation and longest match
+
+1. At `/`: `//` and `/*` are comments; a single `/` is a reserved character and an error.
+2. At `$`: `${` opens a braced metavariable; `$...` is a spread; `$_` is anonymous; `$name` is a
+   named metavariable; any other continuation is a lexical error.
+3. At `r` or `p` immediately followed by `"`: lex a `REGEX` or `PATH_PATTERN` respectively.
+   Otherwise lex an `IDENT`.
+4. At an identifier immediately followed by `"`: if the identifier is a supported language ID
+   (`rust`, `typescript`, `javascript`), lex a `LANGUAGE_SNIPPET`; otherwise lex the identifier and
+   the string as separate tokens.
+5. Operators use longest match: `=>`, `<:`, and `+=` before `=`; then `!` and `-`.
+6. Identifiers are lexed greedily, then matched against the keyword table case-sensitively.
+7. The contents of `STRING`, `SNIPPET`, `LANGUAGE_SNIPPET`, `REGEX`, and `PATH_PATTERN` are scanned
+   to their closing delimiter with the escape rules above; a newline in a single-line literal
+   (all except `SNIPPET`) is a lexical error.
+
+## Lexical errors
+
+| Error | Example |
+| --- | --- |
+| Unterminated string, snippet, language snippet, regex, path pattern, or block comment | `"open`, `` `open ``, `r"open`, `/* open` |
+| Invalid escape sequence | `"\q"`, `p"\d"` |
+| Invalid metavariable | `$1`, `$`, `${}` |
+| Unknown or reserved character outside literals | `;`, `:`, `@`, `?`, `#`, bare `/` |
+| Raw newline inside a single-line literal | `"line\nbreak"` written across lines, `p"a\nb"` literally |
+| Invalid Unicode scalar escape | `"\u{110000}"` |
+
+Semantic validation of path patterns (empty patterns, absolute paths, `.`/`..` segments, invalid
+captures/alternations) is described in
+[File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions). Grammar-level
+validation is in [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax#validation-errors).
