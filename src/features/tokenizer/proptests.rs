@@ -204,17 +204,29 @@ fn regex_sample() -> impl Strategy<Value = Sample> {
 }
 
 fn jsonpath_sample() -> impl Strategy<Value = Sample> {
-    "[a-zA-Z0-9 .*@()=:_-]{0,8}".prop_map(|text| Sample {
+    let simple = "[a-zA-Z0-9 .*@()=:_-]{0,8}".prop_map(|text| Sample {
         source: format!("jp\"{text}\""),
         kind: TokenKind::JsonPath(text),
-    })
+    });
+    let escaped = prop::sample::select(vec![(r#"jp"a\"b""#, "a\"b"), (r#"jp"a\\b""#, "a\\\\b")])
+        .prop_map(|(source, text)| Sample {
+            source: source.to_owned(),
+            kind: TokenKind::JsonPath(text.to_owned()),
+        });
+    prop_oneof![simple, escaped]
 }
 
 fn xpath_sample() -> impl Strategy<Value = Sample> {
-    "[a-zA-Z0-9 .*@()=:_/-]{0,8}".prop_map(|text| Sample {
+    let simple = "[a-zA-Z0-9 .*@()=:_/-]{0,8}".prop_map(|text| Sample {
         source: format!("xp\"{text}\""),
         kind: TokenKind::XPath(text),
-    })
+    });
+    let escaped = prop::sample::select(vec![(r#"xp"a\"b""#, "a\"b"), (r#"xp"a\wb""#, "a\\wb")])
+        .prop_map(|(source, text)| Sample {
+            source: source.to_owned(),
+            kind: TokenKind::XPath(text.to_owned()),
+        });
+    prop_oneof![simple, escaped]
 }
 
 fn metavar_sample() -> impl Strategy<Value = Sample> {

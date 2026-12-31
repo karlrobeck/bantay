@@ -45,28 +45,31 @@ fn position_at(source: &str, offset: usize) -> Position {
     Position::new(offset, line, column)
 }
 
-/// Asserts a payload-carrying lexical error whose payload equals the error span.
-fn assert_payload_error(source: &str, mode: LexMode, payload: &str) -> LexError {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PayloadKind {
+    Escape,
+    UnicodeEscape,
+    Metavar,
+    Placeholder,
+}
+
+/// Asserts a payload-carrying lexical error of the exact variant whose payload equals its span.
+fn assert_payload_error(source: &str, mode: LexMode, kind: PayloadKind, payload: &str) -> LexError {
     let error = lex_error(source, mode);
-    let actual = match &error.kind {
-        LexErrorKind::InvalidEscape(raw)
-        | LexErrorKind::InvalidUnicodeEscape(raw)
-        | LexErrorKind::InvalidMetavar(raw)
-        | LexErrorKind::InvalidPlaceholder(raw) => raw.as_str(),
-        other => panic!("expected payload error, got {other:?}"),
+    let actual = match (&error.kind, kind) {
+        (LexErrorKind::InvalidEscape(raw), PayloadKind::Escape)
+        | (LexErrorKind::InvalidUnicodeEscape(raw), PayloadKind::UnicodeEscape)
+        | (LexErrorKind::InvalidMetavar(raw), PayloadKind::Metavar)
+        | (LexErrorKind::InvalidPlaceholder(raw), PayloadKind::Placeholder) => raw.as_str(),
+        other => panic!("expected {kind:?} payload error, got {other:?}"),
     };
     assert_eq!(actual, payload);
-    let start_offset = source
-        .find(payload)
-        .expect("payload should occur in the source");
-    let end_offset = start_offset + payload.len();
+    assert_eq!(slice_of(source, error.span), payload);
     assert_eq!(
-        error.span,
-        Span::new(
-            position_at(source, start_offset),
-            position_at(source, end_offset)
-        )
+        error.span.start,
+        position_at(source, error.span.start.offset)
     );
+    assert_eq!(error.span.end, position_at(source, error.span.end.offset));
     error
 }
 
@@ -329,17 +332,23 @@ fn lexes_language_snippets(
 
 #[rstest]
 #[case("`$1`", "$1")]
+#[case("`$1a`", "$1a")]
 #[case("`${_}`", "${_}")]
-#[case("`$`", "$")]
-#[case("`$;`", "$")]
+#[case("`${1}`", "${1}")]
+#[case("`${1x}`", "${1x}")]
 #[case("`${}`", "${}")]
 #[case("`${x`", "${x")]
-#[case("`$..`", "$.")]
+#[case("`${`", "${")]
+#[case("`$`", "$")]
+#[case("`$;`", "$")]
+#[case("`$..`", "$..")]
 #[case(r#"rust"$1""#, "$1")]
 #[case(r#"rust"${_}""#, "${_}")]
+#[case(r#"rust"${1x}""#, "${1x}")]
+#[case(r#"rust"${""#, "${")]
 #[case(r#"typescript"$""#, "$")]
 fn rejects_invalid_snippet_metavariables(#[case] source: &str, #[case] payload: &str) {
-    assert_payload_error(source, LexMode::Rule, payload);
+    assert_payload_error(source, LexMode::Rule, PayloadKind::Metavar, payload);
 }
 
 #[rstest]
@@ -431,12 +440,15 @@ fn lexes_placeholders(#[case] source: &str, #[case] name: &str) {
 #[case("$1a", "$1a")]
 #[case("$", "$")]
 #[case("${}", "${}")]
+#[case("${1}", "${1}")]
+#[case("${1x}", "${1x}")]
 #[case("${_}", "${_}")]
 #[case("${x", "${x")]
 #[case("${", "${")]
 #[case("$.", "$.")]
+#[case("$..", "$..")]
 fn rejects_invalid_metavariables(#[case] source: &str, #[case] payload: &str) {
-    assert_payload_error(source, LexMode::Rule, payload);
+    assert_payload_error(source, LexMode::Rule, PayloadKind::Metavar, payload);
 }
 
 #[rstest]
@@ -445,18 +457,24 @@ fn rejects_invalid_metavariables(#[case] source: &str, #[case] payload: &str) {
 #[case(r#"p"\d""#, "\\d")]
 #[case(r#"p"\n""#, "\\n")]
 fn rejects_invalid_escapes(#[case] source: &str, #[case] expected_raw: &str) {
-    assert_payload_error(source, LexMode::Rule, expected_raw);
+    assert_payload_error(source, LexMode::Rule, PayloadKind::Escape, expected_raw);
 }
 
 #[rstest]
-#[case(r#""\u{}""#, "\\u{")]
+#[case(r#""\u{}""#, "\\u{}")]
 #[case(r#""\u{110000}""#, "\\u{110000}")]
 #[case(r#""\u{D800}""#, "\\u{D800}")]
-#[case(r#""\u{1234567}""#, "\\u{1234567")]
+#[case(r#""\u{1234567}""#, "\\u{1234567}")]
 #[case(r#""\u{41""#, "\\u{41")]
-#[case(r#""\uX""#, "\\u")]
+#[case(r#""\uX""#, "\\uX")]
+#[case(r#""\u""#, "\\u")]
 fn rejects_invalid_unicode_escapes(#[case] source: &str, #[case] expected_raw: &str) {
-    assert_payload_error(source, LexMode::Rule, expected_raw);
+    assert_payload_error(
+        source,
+        LexMode::Rule,
+        PayloadKind::UnicodeEscape,
+        expected_raw,
+    );
 }
 
 #[rstest]
@@ -513,7 +531,7 @@ fn rejects_stray_single_quotes_in_test_mode(#[case] source: &str) {
 #[case("@", "@")]
 #[case("@-", "@-")]
 fn rejects_invalid_placeholders(#[case] source: &str, #[case] payload: &str) {
-    assert_payload_error(source, LexMode::Test, payload);
+    assert_payload_error(source, LexMode::Test, PayloadKind::Placeholder, payload);
 }
 
 #[rstest]
@@ -542,12 +560,16 @@ fn rejects_reserved_characters_in_rule_mode(#[case] source: &str) {
 }
 
 #[rstest]
-#[case("*", '*')]
-#[case("é", 'é')]
-fn rejects_unexpected_characters(#[case] source: &str, #[case] ch: char) {
+#[case("*", '*', 1)]
+#[case("é", 'é', 2)]
+fn rejects_unexpected_characters(#[case] source: &str, #[case] ch: char, #[case] byte_len: usize) {
     let error = lex_error(source, LexMode::Rule);
     assert_eq!(error.kind, LexErrorKind::UnexpectedCharacter(ch));
     assert_eq!(slice_of(source, error.span), source);
+    assert_eq!(
+        error.span,
+        Span::new(Position::new(0, 1, 1), Position::new(byte_len, 1, 2))
+    );
 }
 
 #[rstest]
@@ -563,6 +585,10 @@ fn rejects_unexpected_characters(#[case] source: &str, #[case] ch: char) {
 #[case("p\"a\rb\"", "\r")]
 #[case("rust\"a\nb\"", "\n")]
 #[case("rust\"a\rb\"", "\r")]
+#[case("jp\"a\\\nb\"", "\n")]
+#[case("jp\"a\\\rb\"", "\r")]
+#[case("xp\"a\\\nb\"", "\n")]
+#[case("xp\"a\\\rb\"", "\r")]
 #[case("\"a\\\nb\"", "\n")]
 #[case("r\"a\\\nb\"", "\n")]
 #[case("p\"a\\\nb\"", "\n")]

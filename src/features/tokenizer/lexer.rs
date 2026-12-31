@@ -412,24 +412,43 @@ impl<'a> Lexer<'a> {
             ),
         };
         self.bump_char();
-        if self.peek_char() != Some('{') {
+        let Some(next) = self.peek_char() else {
+            return Err(fail(self));
+        };
+        if next != '{' {
+            if next != '"' {
+                self.bump_char();
+            }
             return Err(fail(self));
         }
         self.bump_char();
         let mut digits = String::new();
+        let mut too_many = false;
         while let Some(ch) = self.peek_char() {
             if ch.is_ascii_hexdigit() {
                 if digits.len() == 6 {
-                    self.bump_char();
-                    return Err(fail(self));
+                    too_many = true;
+                } else {
+                    digits.push(ch);
                 }
-                digits.push(ch);
                 self.bump_char();
             } else {
                 break;
             }
         }
-        if digits.is_empty() || self.peek_char() != Some('}') {
+        if too_many {
+            if self.peek_char() == Some('}') {
+                self.bump_char();
+            }
+            return Err(fail(self));
+        }
+        if digits.is_empty() {
+            if self.peek_char() == Some('}') {
+                self.bump_char();
+            }
+            return Err(fail(self));
+        }
+        if self.peek_char() != Some('}') {
             return Err(fail(self));
         }
         self.bump_char();
@@ -685,7 +704,14 @@ impl<'a> Lexer<'a> {
                 return Err(self.metavar_error(start));
             };
             if !is_ident_start(first) {
-                self.bump_char();
+                if is_ident_continue(first) {
+                    self.consume_ident_continue();
+                    if self.peek_char() == Some('}') {
+                        self.bump_char();
+                    }
+                } else if !matches!(first, '"' | '`' | '\n' | '\r') {
+                    self.bump_char();
+                }
                 return Err(self.metavar_error(start));
             }
             let name_start = self.offset;
@@ -711,7 +737,9 @@ impl<'a> Lexer<'a> {
                 self.bump_char();
                 return Ok(TokenKind::SpreadMetavar);
             }
-            self.bump_char();
+            while self.peek_char() == Some('.') {
+                self.bump_char();
+            }
             return Err(self.metavar_error(start));
         }
         if is_ident_start(next) {
