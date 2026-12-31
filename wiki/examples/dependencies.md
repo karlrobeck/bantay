@@ -253,8 +253,9 @@ and [Testing examples](https://github.com/karlrobeck/bantay/wiki/Examples-Testin
 Dependency rules check direct edges only. A chain `src/shared -> src/util -> src/features` passes the
 rule above unless a clause also forbids `src/shared -> src/util` or `src/util -> src/features`.
 Dynamic `import()`, CommonJS `require()`, `module.exports`, TypeScript import-equals, and Rust
-`extern crate`/macro-generated imports are not edges in v0.1.0. External packages and crates cannot
-be banned with repository path clauses.
+`extern crate`/macro-generated imports are not edges in v0.1.0. Query/hash specifiers are unsupported
+and produce an unsupported-specifier resolution diagnostic. External packages and crates cannot be
+banned with repository path clauses.
 
 ## Related pages
 

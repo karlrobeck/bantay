@@ -377,9 +377,10 @@ is non-empty, all of its languages belong to exactly one family:
   effective level. `dependencies` rules are diagnostics-only: no `where`, `register_diagnostic`, `=>`,
   or `fix_kind`.
 - Engine-scoped resolution diagnostics report unresolved repository-local imports, unmatched
-  repository-like prefixes (`@/` or `~/`), escaping/invalid paths, and ambiguous Rust modules once
-  per statement node per run with severity `"error"`; they are not suppressed by `allow` or rule
-  `level = "off"`. Resolution, aliases, Rust lowering, and limits are specified in
+  repository-like prefixes (`@/` or `~/`), escaping/invalid paths, unsupported query/hash
+  specifiers, and ambiguous Rust modules once per statement node per run with severity `"error"`;
+  they are not suppressed by `allow` or rule `level = "off"`. Resolution, aliases, Rust lowering,
+  and limits are specified in
   [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies).
 
 ## Test files

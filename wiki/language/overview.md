@@ -151,8 +151,8 @@ specifications the language is grounded in.
 6. **Run dependency rules.** Dependency rules resolve static imports/exports from selected code
    files, match direct edges against `forbid`/`allow` clauses, and report diagnostics at import or
    export statement spans. Engine-scoped resolution diagnostics report unresolved repository-local
-   imports, unmatched repository-like prefixes (`@/` or `~/`), escaping/invalid paths, and ambiguous
-   Rust modules once per statement node per run.
+   imports, unmatched repository-like prefixes (`@/` or `~/`), escaping/invalid paths, unsupported
+   query/hash specifiers, and ambiguous Rust modules once per statement node per run.
 7. **Run schema mappings.** Selected JSON/YAML/TOML files matching a `[[schemas]]` entry are
    validated against that entry's local JSON Schema; violations report diagnostics at node spans with
    JSON Pointers.
@@ -185,7 +185,7 @@ assertions are specified in
 | Layout rule | A `layout` rule checking repository-level required paths |
 | Dependency rule | A `dependencies` rule checking direct resolved import/export edges between repository code files |
 | Import edge | A resolved static `import_statement`/`export_statement`/Rust `use` leaf from an importing file to a target repository file |
-| Resolution diagnostic | An engine-scoped error diagnostic for an unresolved repository-local import, unmatched repository-like prefix (`@/` or `~/`), escaping/invalid path, or ambiguous Rust module |
+| Resolution diagnostic | An engine-scoped error diagnostic for an unresolved repository-local import, unmatched repository-like prefix (`@/` or `~/`), escaping/invalid path, unsupported query/hash specifier, or ambiguous Rust module |
 | External specifier | A bare package, protocol/URL, or external crate that does not resolve to a repository file and is skipped by dependency `to` clauses |
 | UAST | The shared tree representation (UAST 0.2): Code UAST plus Document UAST |
 | Document UAST | The `document` root with data nodes (`mapping`, `entry`, `sequence`, `scalar`, `alias`) and markup nodes (`element`, `attribute`, `text`, `comment`, ...) |

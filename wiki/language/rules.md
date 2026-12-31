@@ -313,9 +313,9 @@ rule shared_no_feature_imports {
   `register_diagnostic`, `=>`, and `fix_kind` are validation errors; dependency rules are
   diagnostics-only.
 - Engine-scoped resolution diagnostics report unresolved repository-local imports, unmatched
-  repository-like prefixes (`@/` or `~/`), escaping/invalid paths, and ambiguous Rust modules once
-  per statement node per run with severity `"error"`; they are not suppressed by `allow` or rule
-  `level = "off"`.
+  repository-like prefixes (`@/` or `~/`), escaping/invalid paths, unsupported query/hash
+  specifiers, and ambiguous Rust modules once per statement node per run with severity `"error"`;
+  they are not suppressed by `allow` or rule `level = "off"`.
 - Supported forms include static TypeScript/JavaScript imports/re-exports (including type-only
   edges) and direct Rust `crate::`/`self::`/`super::` `use` paths. Dynamic import/require, CommonJS
   exports, Rust `#[path]`, re-export facades, bare edition paths, manifests, and Rust aliases are

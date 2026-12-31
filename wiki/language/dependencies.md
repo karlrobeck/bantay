@@ -105,12 +105,20 @@ their `source`; attributes are not represented and the import remains a dependen
   (except `.git/`). Files excluded by config `include`/`exclude` or Git-ignore remain resolvable
   targets; `to` clauses may match resolved excluded or ignored target paths. This avoids false
   unresolved diagnostics for imports of generated or ignored files.
-  - The index walk records symlink entries without leaving the repository root. A non-escaping
-    symlinked directory is traversed and its contained files are indexed under the symlink's
-    repository-relative path; a non-escaping symlinked file is indexed under its repository-relative
-    path. Escaping or broken symlink entries are not traversed or indexed but are recorded; resolving
-    an import that lexically reaches or traverses one produces the escape/invalid-path resolution
-    diagnostic without probing outside the root.
+  - The index walk records symlink entries without leaving the repository root and canonicalizes
+    each symlink target:
+    - A symlink whose canonical target is `.git/` or inside `.git/` is never traversed or indexed and
+      is recorded as excluded.
+    - Symlinks whose target escapes the repository root or is broken are not traversed or indexed and
+      are recorded as excluded.
+    - A directory symlink whose canonical target is already on the active traversal stack is skipped
+      and recorded to prevent cycles.
+    - Non-cyclic in-root directory symlinks are traversed and indexed under both the symlink's
+      repository-relative path and its canonical repository-relative path (deduplicated per indexed
+      path). Non-escaping file symlinks are likewise indexed under both alias and canonical paths when
+      distinct (deduplicated per path).
+    - Resolving an import that lexically reaches or traverses an excluded `.git`, escaping, or broken
+      symlink produces the escape/invalid-path resolution diagnostic without probing outside the root.
 - **Importer selection.** Importers are selected repository files in the rule's effective languages,
   using normal selection rules (`include`/`exclude`, `.git/`, Git-ignore). Resolution does not run
   when a dependency rule's effective language set is empty.
@@ -211,9 +219,9 @@ members are not read.
   Enclosing inline `module_definition` ancestors (non-null `body`) append their names as module
   segments.
 - **Module directory:** let `module-dir(F)` be the directory in which external child modules of file
-  `F` are looked up. It is `<rootdir>` for crate root files (`lib.rs`, `main.rs`, and directory-form
-  target `main.rs` files), and `<root>/<segments>` for a module file `<root>/<segments>.rs` or
-  `<root>/<segments>/mod.rs`.
+  `F` are looked up. It is `<rootdir>` for any crate root file (including `lib.rs`, `main.rs`,
+  `src/bin/*.rs`, directory-form target `main.rs` files, and top-level test/example/bench targets),
+  and `<root>/<segments>` for a module file `<root>/<segments>.rs` or `<root>/<segments>/mod.rs`.
 - **Inline module index:** inline modules have no separate file. The resolver builds an index from
   `module_definition` nodes with non-null `body` in all `.rs` files in the repository file index,
   keyed by `(crate root, logical module path)` (a per-crate map from file module path plus inline
@@ -423,8 +431,10 @@ executable examples):
   (including `.d.ts` vs `.js` distinct orders); `.js` -> `.ts`; `.jsx` -> `.tsx`, `.ts`, `.d.ts`,
   `.jsx`, `.js`; `.d.ts` targets; `.mjs` -> `.mts`/`.d.mts`/`.mjs`; `.cjs` -> `.cts`/`.d.cts`/`.cjs`;
   index fallback and directory-only `.`/`..`; explicit non-code file; alias longest-prefix, one-pass,
-  slash-join (`prefix = "@"`, target `src`, `@/features` -> `src/features`), and non-escaping
-  directory-symlink behavior; alias escape diagnostic; query/hash unsupported-specifier diagnostic;
+  slash-join (`prefix = "@"`, target `src`, `@/features` -> `src/features`), non-escaping
+  directory-symlink indexing under alias/canonical paths, self/ancestor cycle protection,
+  symlink-to-`.git` exclusion, and escaping-symlink diagnostics; alias escape diagnostic; query/hash
+  unsupported-specifier diagnostic;
   unresolved local; unmatched `@/` and `~/` prefix diagnostics; leading `/`, drive-prefix,
   UNC/backslash, and NUL invalid-path diagnostics; external bare package/protocol; `export ... from`,
   `export * from`, `export * as ns from`, and type-only edges; static import attributes remain edges;

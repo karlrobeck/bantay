@@ -280,8 +280,8 @@ rule shared_no_feature_imports {
 - TypeScript/JavaScript relative imports resolve by extension/index conventions; aliases use the
   configured `[[imports.aliases]]` prefixes (longest prefix wins). Rust uses file-convention
   `crate::`/`self::`/`super::` resolution without aliases. Dynamic `import()`, CommonJS `require()`,
-  manifests, re-export facade following, transitive analysis, cycles, layers, and external-package
-  bans are documented v0.1.0 gaps.
+  query/hash specifiers (diagnosed as unsupported), manifests, re-export facade following, transitive
+  analysis, cycles, layers, and external-package bans are documented v0.1.0 gaps.
 
 See [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies) and
 [Dependency examples](https://github.com/karlrobeck/bantay/wiki/Examples-Dependencies).

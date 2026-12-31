@@ -13,7 +13,7 @@ The grammar that consumes these tokens is in
 - `TEXT` and `PARAM` are test-file-only tokens; all other tokens are shared with rule files.
 - Snippet, regex, string, `TEXT`, path-pattern, JSONPath, and XPath bodies have their own contents;
   DSL keywords and comments are not recognized inside them (except metavariable placeholders in
-  snippets and template placeholders in parameterized test fields).
+  snippets and template placeholders in parameterized template fields).
 
 ## Trivia
 
