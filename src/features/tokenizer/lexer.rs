@@ -1,6 +1,6 @@
 use crate::features::tokenizer::error::{LexError, LexErrorKind, Unterminated};
-use crate::features::tokenizer::keywords;
 use crate::features::tokenizer::token::{LexMode, SnippetLanguage, Token, TokenKind};
+use crate::shared::keywords;
 use crate::shared::span::{Position, Span};
 
 /// Tokenizes `source` according to `mode`.
