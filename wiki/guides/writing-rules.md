@@ -1,8 +1,9 @@
 # Writing rules
 
-This guide walks through writing `.bantay` rules for code conventions and repository structure.
-Rule files are one rule per `.bantay` file; the full grammar is in
-[Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax).
+This guide walks through writing `.bantay` rules for code conventions, dependency boundaries,
+repository structure, and tests. Rule files are one rule per `.bantay` file; the full grammar is in
+[Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax), and test files are specified in
+[Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing).
 
 ## 1. Set up a rulebase
 
@@ -242,24 +243,125 @@ See [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Docume
 [Kubernetes and Compose](https://github.com/karlrobeck/bantay/wiki/Examples-Kubernetes-Compose),
 and [Data and markup](https://github.com/karlrobeck/bantay/wiki/Examples-Data-Markup) examples.
 
-## 8. Checklist before publishing a rule
+## 8. Add dependency boundaries
+
+Use a `dependencies` rule to enforce direct resolved import/export boundaries between code files.
+Declare TypeScript/JavaScript aliases explicitly in `bantay.toml` with `[[imports.aliases]]`:
+
+```toml
+version = "0.1"
+
+[[imports.aliases]]
+prefix = "@/"
+target = "src"
+```
+
+```bantay
+// rules/shared_no_feature_imports.bantay
+rule shared_no_feature_imports {
+  level = "warn",
+  description = "Shared code must not depend on feature code.",
+  languages = [typescript, javascript],
+  dependencies {
+    forbid from p"src/shared/**" to p"src/features/**"
+      message = "Shared code must not import feature code.",
+    allow from p"src/shared/**" to p"src/features/shared-contract/**",
+  }
+}
+```
+
+- `from` matches the importing file's final repository path; `to` matches the resolved target
+  file's final repository path. Patterns accept globs and alternations, not captures.
+- Any matching `allow` suppresses an edge regardless of declaration order; otherwise the first
+  matching `forbid` supplies the message. A body requires at least one `forbid`.
+- `languages` is optional and code-only (defaults to all three code languages, intersected with
+  config `languages`). `profile`, `resolve_refs`, `where`, `register_diagnostic`, `=>`, and `fix_kind`
+  are invalid on dependency rules; diagnostics are automatic and rules are diagnostics-only.
+- TypeScript/JavaScript relative imports resolve by extension/index conventions; aliases use the
+  configured `[[imports.aliases]]` prefixes (longest prefix wins). Rust uses file-convention
+  `crate::`/`self::`/`super::` resolution without aliases. Dynamic `import()`, CommonJS `require()`,
+  query/hash specifiers (diagnosed as unsupported), manifests, re-export facade following, transitive
+  analysis, cycles, layers, and external-package bans are documented v0.1.0 gaps.
+
+See [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies) and
+[Dependency examples](https://github.com/karlrobeck/bantay/wiki/Examples-Dependencies).
+
+## 9. Write tests for the rule
+
+Add a separate `*.test.bantay` file next to each rule (recommended name `<rule_id>.test.bantay`) and
+run the test suite with `bantay test`:
+
+```bantay
+// rules/no_console_log.test.bantay
+test no_console_log {
+  valid "accepts logger call" {
+    path = p"src/app.ts",
+    source = """logger.info("ready");""",
+  },
+
+  invalid "reports console.log" {
+    path = p"src/app.ts",
+    source = """console.log("ready");""",
+    diagnostic(
+      message = "Use logger.info instead of console.log.",
+      severity = "warn",
+      path = p"src/app.ts",
+      start_line = 1,
+      start_column = 1,
+      fix_kind = "safe"
+    ),
+    output = """logger.info("ready");""",
+  },
+}
+```
+
+- A test file contains one contextual `test <rule_id> { ... }` declaration; `*.test.bantay` files
+  are skipped by normal rule discovery and parsed only by `bantay test`.
+- `valid` asserts zero diagnostics and no output. `invalid` asserts an ordered `diagnostic(...)` list
+  or a count with `diagnostics = N`; omitted diagnostic fields are unconstrained.
+- Use `output` (not `fix`) for expected fixed text. Omitting `output` asserts no rewrite is produced;
+  multi-file cases use per-file `output` lists.
+- Parameterized cases use `@{name}` placeholders in templates and row-wise inline `parameters` or an
+  explicit `fixture = p"fixture.json"`. Write `@@{name}` for a literal `@{name}` in parameterized
+  templates. Target files for `files`/`layout` use exact `path`/`entries`; `path = null` asserts a
+  repository-level layout diagnostic.
+- Tests run in a hermetic virtual repository. Supply `schema(...)` files as virtual `support file`
+  entries (not target `file` entries); other `$ref` targets may be target or support files, and
+  target files are also evaluated. Repository `[[imports.aliases]]` entries load in test mode, while
+  `[[schemas]]` whole-file mappings are not executed.
+- Test mode ignores repository `include`/`exclude`/Git-ignore selection, config `languages`, config
+  level overrides, and `off` gating. For `pattern` and `dependencies` cases, target fixture languages
+  are the effective test languages and must satisfy declared `languages` membership and profile
+  compatibility/detection; `files` and `layout` cases are language-agnostic. Rule metadata
+  `level = "off"` runs as severity `"warn"`.
+
+See [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing) and
+[Testing examples](https://github.com/karlrobeck/bantay/wiki/Examples-Testing).
+
+## 10. Checklist before publishing a rule
 
 - Rule ID is snake_case, matches the file name, and is unique in the rulebase.
-- Exactly one rule body (`pattern`, `files`, or `layout`).
+- Exactly one rule body (`pattern`, `files`, `layout`, or `dependencies`).
 - A pattern rule's non-empty effective languages target one family (code, data, or markup);
   `languages` is set when the target is narrower than the configured languages, and bare backtick
   snippets require exactly one effective code language (rules with an empty effective set are
   skipped).
 - At least one `register_diagnostic` call exists in pattern and file rules, with `span` for
-  code/data/markup rules and `path` for file rules.
-- Fixes appear only in code-family rules, use `fix_kind` when the default `unsafe` is not intended,
-  and in multi-language rules use language-tagged replacements (or a metavariable bound to
+  code/data/markup rules and `path` for file rules; layout rules have at least one `require`;
+  dependency rules have at least one `forbid` clause and automatic diagnostics.
+- Fixes appear only in code-family `pattern` rules, use `fix_kind` when the default `unsafe` is not
+  intended, and in multi-language rules use language-tagged replacements (or a metavariable bound to
   snippet/text, or `.` delete), never a bare backtick replacement.
 - Document rules use selectors (`jp"..."`/`xp"..."`) and/or document UAST node patterns with span
   diagnostics, set `profile` only on data rules, and wire schemas with `schema(...)` or
-  `[[schemas]]`; layout rules have at least one `require`.
+  `[[schemas]]`.
 - File rules use `not`/`!` to express violations; captures are tested with string or regex patterns.
 - Path patterns use `/` separators, contain no leading/trailing slash or `.`/`..` segments, and do
-  not rely on captures inside `layout require`.
+  not rely on captures inside `layout require` or dependency `from`/`to` patterns.
+- Dependency rules use code-only `languages` (when present), explicit `[[imports.aliases]]` for
+  non-relative TypeScript/JavaScript imports, and account for documented resolver gaps; they never
+  use `profile`, `resolve_refs`, `where`, `register_diagnostic`, `=>`, or `fix_kind`.
+- A `*.test.bantay` suite covers valid and invalid fixtures (including parameterized rows where
+  useful) and runs with `bantay test`; examples cover every rule body you add.
 - All node kinds and fields exist in [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST);
   handles for unknown constructs use `unknown(native_kind = ..., text = ...)`.

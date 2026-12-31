@@ -32,7 +32,8 @@ any YAML document. The table lists the common mechanisms per profile.
 - If the effective language set is empty after intersection, the rule is skipped.
 - Profiles are not mutually exclusive: a document may match more than one profile's detection
   signals. A rule only checks whether its own profile is detected.
-- `profile` is invalid on `files`, `layout`, code-family, and markup-family rules.
+- `profile` is invalid on `files`, `layout`, `dependencies`, code-family, and markup-family rules.
+  `resolve_refs` is invalid on those same non-data-family rules, including `dependencies`.
 
 ## Detection rules
 
@@ -72,6 +73,9 @@ synthesized TOML normalization node when the target is synthesized.
   are resolution errors.
 - Cycles are detected, reported once as a resolution diagnostic, and the mapping is left unresolved.
 - Resolution errors are diagnostics; they do not stop other rules.
+- Data `$ref` resolution is separate from dependency-rule import resolution; dependency rules never
+  resolve data `$ref` mappings. See
+  [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies).
 
 `resolve_refs` is generic for data-family documents: it does not depend on a profile. Profiles such
 as `openapi` and `json_schema` are the common use case, but a `json`/`yaml`/`toml` rule without a
@@ -181,6 +185,27 @@ level = "error"
 - `[[schemas]]` does not run for non-data languages; files from code or markup families are
   ignored even if they match `include`.
 
+## Testing profile and schema rules
+
+Data and profile rules are tested in `*.test.bantay` files in an isolated virtual repository:
+
+- Target fixture files are declared with `source` + `path` or multi-file `file` entries; the
+  logical path extension determines the fixture language and participates in profile detection.
+- Profile-gated rules require at least one target fixture document detected as the rule's profile;
+  otherwise the test case fails validation.
+- Rule-level `schema(file = p"...")` checks use the case virtual repository only. Schema existence,
+  validity, remote `$ref`, and `$ref` escape validation is deferred from rule load to case expansion,
+  so the schema file must be declared as a virtual `support file` entry (not a target `file` entry)
+  and is not evaluated as a target document; missing or invalid schema files, remote schema
+  references, and escaping `$ref`s fail with exit 2.
+- `$ref` resolution uses the virtual repository; `resolve_refs` resolution errors and cycles are
+  engine diagnostics included in the ordered observed test diagnostics.
+- `[[schemas]]` whole-file mappings in `bantay.toml` are **not executed** by `bantay test` in
+  v0.1.0; test rules with `schema(...)` instead.
+
+See [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing) and
+[Testing examples](https://github.com/karlrobeck/bantay/wiki/Examples-Testing).
+
 ## Wiring official schemas
 
 bantay does not download or bundle schemas. Vendor the schema files you need into the repository
@@ -255,9 +280,12 @@ rule kubernetes_container_limits {
   `schema(...)` predicates.
 - Schema validation is available for JSON/YAML/TOML; XML/HTML use XPath/node patterns instead
   (XSD/RELAX NG/Schematron are future work).
+- `bantay test` does not execute `[[schemas]]` configuration mappings in v0.1.0; use rule-level
+  `schema(...)` predicates with virtual support files to test schema behavior.
 
 See [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats) for
 selector dialects, [Rulebase and configuration](https://github.com/karlrobeck/bantay/wiki/Reference-Rulebase)
-for the full `bantay.toml` schema, and
+for the full `bantay.toml` schema, [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing)
+for fixture and schema testing, and
 [Examples: OpenAPI](https://github.com/karlrobeck/bantay/wiki/Examples-OpenAPI) and
 [Examples: Kubernetes and Compose](https://github.com/karlrobeck/bantay/wiki/Examples-Kubernetes-Compose).

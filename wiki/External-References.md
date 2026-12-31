@@ -2,7 +2,7 @@
 
 This page collects the specifications, language references, tooling documentation, and prior art that
 ground the bantay v0.1.0 language specification. Links were collected and verified during the
-documentation accuracy review (issue #7).
+documentation accuracy, dependency-analysis, and rule-testing reviews.
 
 ## JSON, JSONPath, and JSON Schema
 
@@ -103,6 +103,32 @@ documentation accuracy review (issue #7).
 - [Tree-sitter](https://tree-sitter.github.io/tree-sitter/)
 - [Spectral rules](https://github.com/stoplightio/spectral/blob/develop/docs/guides/4a-rules.md)
 - [Redocly configurable rules](https://redocly.com/docs/cli/rules/configurable-rules)
+
+## Dependency analysis
+
+- [dependency-cruiser rules reference](https://github.com/sverweij/dependency-cruiser/blob/main/doc/rules-reference.md)
+- [ESLint `no-restricted-imports`](https://eslint.org/docs/latest/rules/no-restricted-imports)
+- [import-linter contract types](https://import-linter.readthedocs.io/en/stable/contract_types.html)
+- [Nx enforce module boundaries](https://nx.dev/docs/core-features/code-organization/enforce-module-boundaries)
+- [TypeScript Handbook: Modules Reference](https://www.typescriptlang.org/docs/handbook/modules/reference.html)
+- [TypeScript Handbook: Modules Theory](https://www.typescriptlang.org/docs/handbook/modules/theory.html)
+- [Rust Reference: Modules](https://doc.rust-lang.org/reference/items/modules.html)
+- [Rust Reference: Use declarations](https://doc.rust-lang.org/reference/items/use-declarations.html)
+- [Rust Reference: Paths](https://doc.rust-lang.org/reference/paths.html)
+- [Rust Edition Guide: Path and module system changes](https://doc.rust-lang.org/edition-guide/rust-2018/path-changes.html)
+
+## Rule testing
+
+- [Semgrep: Test rules](https://docs.semgrep.dev/writing-rules/testing-rules)
+- [ast-grep: Test your rule](https://ast-grep.github.io/guide/test-rule.html)
+- [GritQL: Testing GritQL](https://docs.grit.io/guides/testing)
+- [ESLint RuleTester](https://eslint.org/docs/latest/integrate/nodejs-api#ruletester)
+- [Oxlint: Writing JS plugins / RuleTester](https://oxc.rs/docs/guide/usage/linter/writing-js-plugins)
+- [Biome analyzer contributing / rule tests](https://github.com/biomejs/biome/blob/main/crates/biome_analyze/CONTRIBUTING.md)
+- [Tree-sitter: Writing tests](https://tree-sitter.github.io/tree-sitter/creating-parsers/5-writing-tests.html)
+- [rustc-dev-guide: Compiletest directives](https://rustc-dev-guide.rust-lang.org/tests/directives.html)
+- [Go Wiki: Table-driven tests](https://go.dev/wiki/TableDrivenTests)
+- [pytest: How to parametrize fixtures and test functions](https://docs.pytest.org/en/stable/how-to/parametrize.html)
 
 ## GitHub documentation
 
