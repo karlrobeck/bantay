@@ -9,6 +9,12 @@ pub mod parser;
 )]
 pub mod path_pattern;
 pub mod tokenizer;
+// Consumed by lowering, pattern matching, and validation slices (#26-#37); remove then.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "consumed by #26-#37; remove then")
+)]
+pub mod uast;
 
 #[cfg(test)]
 mod tests;
