@@ -1,8 +1,8 @@
 use proptest::prelude::*;
 
-use crate::features::tokenizer::keywords;
 use crate::features::tokenizer::token::{LexMode, SnippetLanguage, Token, TokenKind};
 use crate::features::tokenizer::tokenize;
+use crate::shared::keywords;
 use crate::shared::span::Span;
 
 #[derive(Clone, Debug)]

@@ -1,7 +1,7 @@
 /// The 29 active keywords of the v0.1.0 language.
 ///
 /// Keywords are lexed as identifiers and matched case-sensitively; this enum backs
-/// the reserved-word checks that the tokenizer applies (for example to `PARAM` names).
+/// the reserved-word checks applied to identifiers such as `PARAM` names and path capture names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Keyword {
     Rule,
