@@ -169,9 +169,10 @@ rule html_button_requires_type {
 }
 ```
 
-The same check can mix XPath selection with a Document UAST node pattern:
+The same check can mix XPath selection with a Document UAST node pattern (a `pattern` fragment
+shown without the surrounding rule declaration):
 
-```bantay
+```text
 pattern xp"//button" as $button where {
   ! $button <: element(attributes = some { attribute(name = "type") }),
   register_diagnostic(span = $button, message = "Add a type attribute to every button.")
@@ -207,8 +208,9 @@ parse diagnostic instead of running the rule.
 
 ## XML: namespace-aware matching
 
-XML prefixes resolve against in-scope namespace declarations on the element. Use `local-name()` to
-match a local name regardless of prefix:
+XPath prefixes resolve from in-scope namespace declarations on the **document root** (a bantay
+extension; XPath 1.0 uses the expression context). Use `local-name()` to match a local name
+regardless of where the prefix is declared:
 
 ```bantay
 // rules/xml_namespaced_services_require_name.bantay
@@ -223,30 +225,36 @@ rule xml_namespaced_services_require_name {
 }
 ```
 
-`<svc:service port="8080" xmlns:svc="urn:billing"/>` is reported. XPath prefix matching
-(such as `//svc:service`) resolves the prefix from the document's in-scope namespace declarations;
-if a prefix is not declared, the selector is invalid.
+`<services xmlns:svc="urn:billing"><svc:service port="8080"/></services>` is reported by the
+`local-name()` rule. Prefix matching such as `//svc:service` also works here because `svc` is
+declared on the document root. If `xmlns:svc` is declared only on an inner element, `//svc:service`
+is an error (undeclared at the document root); use `local-name()` for such documents.
 
 ## JSON: required keys with node patterns
 
 For structural checks over raw keys (including duplicate keys or anchors), use Document UAST node
-patterns. This rule reports JSON objects that do not declare `name`:
+patterns. This rule matches the raw root mapping and reports JSON root objects that do not declare
+`name`:
 
 ```bantay
 // rules/json_object_requires_name.bantay
 rule json_object_requires_name {
   title = "JSON objects declare name",
-  description = "JSON objects must contain a name field.",
+  description = "JSON root objects must contain a name field.",
   level = "warn",
   languages = [json],
-  pattern jp"$" as $root where {
-    $root <: mapping(entries = $entries),
+  pattern mapping(entries = $entries) as $root where {
     ! $entries <: some { entry(key = scalar(value = "name")) },
     register_diagnostic(span = $root, message = "Add a name field to this object.")
   }
 }
 ```
 
-For nested objects, select them with JSONPath (`jp"$..items[*]"`) and apply the same node pattern
-condition to the selected mapping. Raw node patterns see duplicate keys and `$ref` mappings exactly
-as written; `jp"..."` selectors see the resolved data view.
+For nested objects, select them with JSONPath (for example `jp"$..items[*]"`) and apply the same
+node pattern condition to the selected mapping. Selectors traverse the data view (anchors/merge keys
+expanded, TOML normalized, `$ref` resolved only with `resolve_refs = true`) and return UAST nodes
+with spans: raw-backed nodes where present, or synthesized TOML normalization nodes (see
+[Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats)). Node
+patterns and conditions on a raw-backed selected value inspect its raw fields; a resolved alias,
+merge key, or `$ref` binds the target's raw backing node (or synthesized TOML node), so inspect the
+parent raw mapping to see `<<`, alias, or `$ref` entries as written.

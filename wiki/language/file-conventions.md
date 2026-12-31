@@ -21,7 +21,8 @@ Typical conventions:
   filesystems.
 - `.git/` is always skipped. When the root is inside a Git worktree, Git-ignored paths are skipped.
   Hidden files and directories are included unless excluded.
-- Configuration `include` and `exclude` globs filter entries for both rule families (see
+- Configuration `include` and `exclude` globs filter repository entries for every rule kind
+  (`pattern`, `files`, and `layout`) and for `[[schemas]]` mappings (see
   [Rulebase and configuration](https://github.com/karlrobeck/bantay/wiki/Reference-Rulebase)).
 - Entries are processed in ascending lexicographic path order.
 - `files` selects **files only**. `layout` `require` statements match **files or directories**.
@@ -48,7 +49,8 @@ Rules for path patterns:
 - A pattern is matched against the **entire** repository-relative path.
 - Pattern text cannot be empty, and cannot contain a leading or trailing `/`, empty segments (`//`),
   or `.` / `..` segments.
-- Capture names match `[a-z_][a-z0-9_]*` and bind metavariables of the same name (`$name`).
+- Capture names match `[a-z_][a-z0-9_]*`, must not be active or future-reserved keywords, and bind
+  metavariables of the same name (`$name`).
 - A capture never crosses `/` or `.`, so `{feature}` in `{feature}.{type}.{ext}` matches exactly
   one dot-delimited component of the file name.
 - Repeating a capture name is a **backreference**: the later occurrence must match the same text.
@@ -81,7 +83,8 @@ rule <rule_id> {
   violations with a negated condition, followed by `register_diagnostic`.
 - Report with `register_diagnostic(path = $filename, message = "...")`, or a `p"..."` path literal
   for the target. `severity` is optional and defaults to the rule's effective level.
-- `fix_kind` and `=>` are invalid in file rules. `languages` metadata is invalid on file rules.
+- `fix_kind` and `=>` are invalid in file rules. `languages`, `profile`, and `resolve_refs` metadata
+  are invalid on file rules.
 
 ### Vertical slicing layout
 
@@ -197,7 +200,8 @@ rule <rule_id> {
 - Concrete required paths (such as `AGENTS.md` or `src/features`) report a path diagnostic targeted
   at that path. Requirements using wildcards are reported at the repository level.
 - `require` accepts globs and alternations but not captures.
-- Layout rules have no `where` block, no `languages`, and no fixes.
+- Layout rules have no `where` block, no `languages`/`profile`/`resolve_refs`, and no fixes. Layout
+  rules never call `register_diagnostic`; unmatched `require` items report automatically.
 
 Required root documentation:
 

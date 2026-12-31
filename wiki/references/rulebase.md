@@ -22,7 +22,7 @@ rulebase = ["rules"]
 # Target languages for pattern rules. Defaults to all eight supported languages.
 languages = ["rust", "typescript", "javascript", "json", "yaml", "toml", "xml", "html"]
 
-# Repository path filters applied to every rule kind. Defaults: include all, exclude none.
+# Repository path filters applied to every rule kind and [[schemas]] mappings. Defaults: include all, exclude none.
 include = ["**"]
 exclude = ["target/**", "node_modules/**", "dist/**", ".git/**"]
 
@@ -86,12 +86,14 @@ report one diagnostic per violation. They are independent of bundled profiles; s
 | --- | --- | --- | --- |
 | `include` | list of strings | yes | Repository-relative globs selecting data files to validate |
 | `file` | string | yes | Repository-relative path to the JSON Schema file |
-| `dialect` | string | no | `"2020-12"` or `"draft-07"`; inferred from `$schema`, else `"2020-12"` |
+| `dialect` | string | no | `"2020-12"`, `"draft-07"`, or `"draft-04"`; inferred from `$schema`, else `"2020-12"` |
 | `level` | string | no | Diagnostic level (`"error"`, `"warn"`, `"info"`, `"hint"`); default `"error"` |
 
 - Entries are evaluated in declaration order; the first matching entry applies to a file.
 - Matching files in code or markup families are ignored.
-- Each document in a YAML multi-document file is validated separately.
+- Each document in a YAML multi-document file is validated separately against the same entry's
+  schema; mixed-kind Kubernetes streams therefore need per-kind `schema(...)` rules instead of one
+  entry covering the whole stream.
 - Violations report a diagnostic at the invalid node's span with the JSON Pointer in the message.
 - Schema files and their `$ref`s must stay inside the repository root; remote schema URLs are
   invalid. Missing or malformed schema files are configuration errors.
@@ -107,14 +109,19 @@ report one diagnostic per violation. They are independent of bundled profiles; s
 | File and layout rules | Not filtered by `languages`; `languages`, `profile`, and `resolve_refs` metadata are validation errors; `include`/`exclude` apply |
 | Fix safety | `fix_kind` argument of `register_diagnostic`, then `"unsafe"`; fixes are code-family only |
 
-- If a pattern rule's effective languages have no language in common with config `languages`, the
-  rule is skipped. This is not an error.
-- Mixed language families in a rule's effective languages are a validation error.
-- `level = "off"` (in config or rule metadata) disables the rule; disabled rules still must pass
-  validation.
-- Bare backtick snippets are valid only when the rule's effective language set has exactly one code
-  language and no profile. Snippets are invalid in data and markup rules.
-- A language-tagged snippet must name a language in the rule's effective language set.
+- If a pattern rule's effective language set is empty, the rule is skipped. This is not an error.
+  Structural and metadata validation still run, but family-specific and snippet-language checks apply
+  only when the effective language set is non-empty.
+- When the effective language set is non-empty, mixed language families in it are a validation
+  error.
+- `level = "off"` (in config or rule metadata) disables the rule; disabled rules still undergo
+  structural/metadata validation and any family/snippet checks that apply to their effective
+  language set.
+- When the rule's effective language set is non-empty, bare backtick snippets are valid only if it
+  has exactly one code language; rules with an empty effective set are skipped. Snippets are invalid
+  in data and markup rules.
+- When the effective language set is non-empty, a language-tagged snippet must name a language in
+  the effective language set.
 
 ## Rule metadata reference
 

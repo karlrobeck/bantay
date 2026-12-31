@@ -32,7 +32,8 @@ bantay has three rule families that share one `.bantay` file format and one rule
 | Lint JSON, YAML, TOML, XML, and HTML | [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats) · [Data and markup examples](https://github.com/karlrobeck/bantay/wiki/Examples-Data-Markup) |
 | Gate rules to OpenAPI, Compose, Kubernetes, JSON Schema | [Profiles and schema validation](https://github.com/karlrobeck/bantay/wiki/Language-Profiles) · [OpenAPI examples](https://github.com/karlrobeck/bantay/wiki/Examples-OpenAPI) · [Kubernetes and Compose examples](https://github.com/karlrobeck/bantay/wiki/Examples-Kubernetes-Compose) |
 | Look up a token or keyword | [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens) · [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords) |
-| Map Rust and TypeScript syntax to UAST | [Supported languages](https://github.com/karlrobeck/bantay/wiki/Reference-Languages) |
+| Map Rust, TypeScript, and JavaScript syntax to UAST | [Supported languages](https://github.com/karlrobeck/bantay/wiki/Reference-Languages) |
+| Look up the specifications behind the language | [External references](https://github.com/karlrobeck/bantay/wiki/External-References) |
 | Understand the shared AST | [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) |
 | Configure rulebases and rule levels | [Rulebase and configuration](https://github.com/karlrobeck/bantay/wiki/Reference-Rulebase) |
 | Write a first rule | [Writing rules](https://github.com/karlrobeck/bantay/wiki/Guide-Writing-Rules) · [Rust examples](https://github.com/karlrobeck/bantay/wiki/Examples-Rust) · [TypeScript/JavaScript examples](https://github.com/karlrobeck/bantay/wiki/Examples-TypeScript-JavaScript) |
@@ -46,12 +47,12 @@ bantay has three rule families that share one `.bantay` file format and one rule
 - **Code representation:** UAST 0.2 — Code UAST plus the Document UAST for data and markup.
 - **Rule bodies:** `pattern` (code, data, or markup depending on its language family), `files`
   (per-file convention rule), and `layout` (repository-level requirement).
-- **Selectors:** `jp"..."` (RFC 9535 JSONPath plus `~`, `@property`/`@key`, `@path`) for data;
-  `xp"..."` (XPath 1.0 subset) for markup.
+- **Selectors:** `jp"..."` (RFC 9535 JSONPath plus the JSONPath Plus subset `~`, `@property`
+  with bantay alias `@key`, `@path`) for data; `xp"..."` (XPath 1.0 subset) for markup.
 - **Profiles:** `openapi` (3.0/3.1/3.2), `json_schema`, `compose`, `kubernetes` — detection and
   gating only; no bundled schemas or rulesets.
 - **Schema validation:** repository-local JSON Schemas via `schema(file = p"...")` or
-  `[[schemas]]` entries in `bantay.toml` (2020-12 and draft-07).
+  `[[schemas]]` entries in `bantay.toml` (2020-12, draft-07, and draft-04).
 - **Fixes:** code-family rules can attach `safe` or `unsafe` rewrites; data, markup, file, and
   layout rules report diagnostics only in v0.1.0.
 

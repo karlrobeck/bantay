@@ -11,7 +11,7 @@ Create `bantay.toml` at the repository root and a `rules/` directory:
 ```toml
 version = "0.1"
 rulebase = ["rules"]
-languages = ["rust", "typescript", "javascript"]
+languages = ["rust", "typescript", "javascript", "json", "yaml", "toml", "xml", "html"]
 exclude = ["target/**", "node_modules/**", "dist/**"]
 ```
 
@@ -126,8 +126,9 @@ rule short_function_names {
 }
 ```
 
-For fixes in a multi-language rule, write one language arm per target language and tag both the
-snippet and the replacement (see
+For fixes in a multi-language rule, write one language arm per target language and use
+language-tagged snippets for the pattern and any snippet replacement; a metavariable bound to a
+snippet/text or `.` (delete) needs no language tag (see
 [Rules](https://github.com/karlrobeck/bantay/wiki/Language-Rules#multi-language-code-rules)).
 
 ## 6. Add repository conventions
@@ -180,8 +181,8 @@ rule feature_file_naming {
   that fail a convention.
 - `{feature}` repeats in the path pattern, so it is a backreference: the folder name and filename
   placeholder must match.
-- File and layout rules are diagnostics only in v0.1.0; they do not accept `fix_kind`, `=>`, or
-  `languages`.
+- File and layout rules are diagnostics only in v0.1.0; they do not accept `fix_kind`, `=>`,
+  `languages`, `profile`, or `resolve_refs`.
 
 See [File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions) and
 [Repository convention examples](https://github.com/karlrobeck/bantay/wiki/Examples-Repository-Conventions).
@@ -226,11 +227,13 @@ rule html_img_requires_alt {
   child selector to report missing members: `! $parent <: jp"$.summary"`.
 - Use `profile = openapi | json_schema | compose | kubernetes` to gate rules to detected documents.
   Profiles do not bundle schemas or rules.
-- Validate with repository-local JSON Schemas: use `schema(file = p"...", dialect = "...")` inside
-  a rule, or `[[schemas]]` entries in `bantay.toml` for whole-file validation with one diagnostic per
-  violation. Schema files and `$ref`s stay inside the repository.
-- Set `resolve_refs = true` when selectors should see resolved `$ref` targets; raw node patterns
-  still see the `$ref` mapping.
+- Validate with repository-local JSON Schemas (dialects `"2020-12"`, `"draft-07"`, `"draft-04"`):
+  use `schema(file = p"...", dialect = "...")` inside a rule, or `[[schemas]]` entries in
+  `bantay.toml` for whole-file validation with one diagnostic per violation. Schema files and
+  `$ref`s stay inside the repository.
+- Set `resolve_refs = true` when selectors should see resolved `$ref` targets. A reference must be a
+  mapping whose only entry is `$ref` with a string value; sibling entries leave it unresolved. Raw
+  node patterns still see the `$ref` mapping.
 - Document rules do not accept `=>`, `fix_kind`, or snippets.
 
 See [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats),
@@ -243,15 +246,18 @@ and [Data and markup](https://github.com/karlrobeck/bantay/wiki/Examples-Data-Ma
 
 - Rule ID is snake_case, matches the file name, and is unique in the rulebase.
 - Exactly one rule body (`pattern`, `files`, or `layout`).
-- A pattern rule targets one family (code, data, or markup); `languages` is set when the target is
-  narrower than the configured languages, and bare backtick snippets are used only when the
-  effective language set has one code language.
+- A pattern rule's non-empty effective languages target one family (code, data, or markup);
+  `languages` is set when the target is narrower than the configured languages, and bare backtick
+  snippets require exactly one effective code language (rules with an empty effective set are
+  skipped).
 - At least one `register_diagnostic` call exists in pattern and file rules, with `span` for
   code/data/markup rules and `path` for file rules.
 - Fixes appear only in code-family rules, use `fix_kind` when the default `unsafe` is not intended,
-  and tag replacements in multi-language rules.
-- Document rules use selectors (`jp"..."`/`xp"..."`) and span diagnostics, set `profile` only on
-  data rules, and wire schemas with `schema(...)` or `[[schemas]]`.
+  and in multi-language rules use language-tagged replacements (or a metavariable bound to
+  snippet/text, or `.` delete), never a bare backtick replacement.
+- Document rules use selectors (`jp"..."`/`xp"..."`) and/or document UAST node patterns with span
+  diagnostics, set `profile` only on data rules, and wire schemas with `schema(...)` or
+  `[[schemas]]`; layout rules have at least one `require`.
 - File rules use `not`/`!` to express violations; captures are tested with string or regex patterns.
 - Path patterns use `/` separators, contain no leading/trailing slash or `.`/`..` segments, and do
   not rely on captures inside `layout require`.

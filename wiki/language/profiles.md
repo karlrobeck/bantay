@@ -14,17 +14,22 @@ libraries. Schema validation is wired by you with either the `schema(...)` patte
 documents detected as that profile; for YAML multi-document files, detection and evaluation happen
 per document.
 
-| Profile | Compatible languages | Supported resolution |
+| Profile | Compatible languages | Common resolution mechanisms |
 | --- | --- | --- |
-| `openapi` | `json`, `yaml` | `resolve_refs` (`$ref`) |
-| `json_schema` | `json`, `yaml` | `resolve_refs` (`$ref`) |
-| `compose` | `yaml` | YAML anchors, aliases, merge keys |
-| `kubernetes` | `yaml`, `json` | YAML anchors, aliases, merge keys |
+| `openapi` | `json`, `yaml` | `resolve_refs` (`$ref`); YAML anchors/aliases/merge keys when YAML |
+| `json_schema` | `json`, `yaml` | `resolve_refs` (`$ref`); YAML anchors/aliases/merge keys when YAML |
+| `compose` | `yaml` | YAML anchors/aliases/merge keys; `resolve_refs` also available generically |
+| `kubernetes` | `yaml`, `json` | YAML anchors/aliases/merge keys; `resolve_refs` also available generically |
+
+Resolution is generic to the data family: `resolve_refs = true` works on any data-family pattern
+rule (regardless of profile), and YAML anchors/aliases/merge keys are expanded in the data view for
+any YAML document. The table lists the common mechanisms per profile.
 
 - When a rule has `profile` and omits `languages`, its effective languages are the profile's
   compatible languages intersected with the configured `languages`.
 - When a rule has both `profile` and `languages`, every declared language must be compatible with
   the profile; otherwise it is a validation error.
+- If the effective language set is empty after intersection, the rule is skipped.
 - Profiles are not mutually exclusive: a document may match more than one profile's detection
   signals. A rule only checks whether its own profile is detected.
 - `profile` is invalid on `files`, `layout`, code-family, and markup-family rules.
@@ -38,7 +43,7 @@ is tested document by document.
 | --- | --- |
 | `openapi` | The document root is a `mapping` containing an `openapi` scalar whose value matches `^3\.(0\|1\|2)\.` (OpenAPI 3.0, 3.1, or 3.2) |
 | `json_schema` | The document root is a `mapping` containing a `$schema` scalar whose value contains `json-schema.org`, or the file path ends with `.schema.json` |
-| `compose` | The file is YAML and either its repository-relative path matches a Compose filename (`compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`, `compose.*.yaml`, `compose.*.yml`, `*.compose.yaml`, `*.compose.yml`) or its root is a `mapping` containing a `services` `mapping` |
+| `compose` | The file is YAML and either its repository-relative path matches a Compose filename (`compose.yaml`, `compose.yml`, `docker-compose.yaml`, `docker-compose.yml`, `compose.override.yaml`, `compose.override.yml`, `docker-compose.override.yaml`, `docker-compose.override.yml`, `compose.*.yaml`, `compose.*.yml`, `*.compose.yaml`, `*.compose.yml`) or its root is a `mapping` containing a `services` `mapping` |
 | `kubernetes` | The document root is a `mapping` containing scalar `apiVersion` and scalar `kind` fields; `kind: List` is detected and its `items` sequence can be selected with `jp"$.items[*]"` |
 
 Notes:
@@ -54,7 +59,8 @@ Notes:
 
 `resolve_refs = true` is valid on data-family pattern rules (default `false`). It resolves `$ref`
 mappings in the **data view** used by `jp"..."` selectors and `schema(...)`. Raw UAST node patterns
-and `$document` still see the original mapping.
+and `$document` still see the original mapping. A resolved selector binds the raw target node, or a
+synthesized TOML normalization node when the target is synthesized.
 
 - A mapping is a reference when it has exactly one entry, whose key is the scalar `$ref` and whose
   value is a string scalar. Sibling entries next to `$ref` (for example an OpenAPI 3.1 `$ref` with
@@ -92,9 +98,9 @@ rule openapi_operation_summary {
 data node when its data-view value validates against the JSON Schema file.
 
 - `file` is required: a repository-relative path pattern naming the schema file.
-- `dialect` is optional: `"2020-12"` or `"draft-07"`. When omitted it is taken from the schema's
-  `$schema` keyword if present, otherwise `"2020-12"`. Other dialects (including draft-04,
-  draft-06, and 2019-09) are validation errors.
+- `dialect` is optional: `"2020-12"`, `"draft-07"`, or `"draft-04"`. When omitted it is taken from
+  the schema's `$schema` keyword if present, otherwise `"2020-12"`. Other dialects (including
+  draft-06 and 2019-09) are validation errors.
 - The schema file must exist inside the repository root and be valid JSON. Schema `$ref`s resolve
   relative to the schema file within the repository root; remote schema references are invalid.
 - Validation always validates the selected node's data-view value (YAML anchors/merge keys
@@ -141,8 +147,14 @@ For whole-file validation that reports one diagnostic per violation, add `[[sche
 
 ```toml
 [[schemas]]
-include = ["Cargo.toml", "pyproject.toml"]
+include = ["Cargo.toml"]
 file = "schemas/cargo.schema.json"
+dialect = "draft-07"
+level = "error"
+
+[[schemas]]
+include = ["pyproject.toml"]
+file = "schemas/pyproject.schema.json"
 dialect = "draft-07"
 level = "error"
 
@@ -157,7 +169,7 @@ level = "error"
 | --- | --- | --- | --- |
 | `include` | list of path globs | yes | Repository-relative globs (path-pattern glob syntax, no captures) selecting files to validate |
 | `file` | string | yes | Repository-relative path to the JSON Schema file |
-| `dialect` | string | no | `"2020-12"` or `"draft-07"`; inferred from `$schema`, else `"2020-12"` |
+| `dialect` | string | no | `"2020-12"`, `"draft-07"`, or `"draft-04"`; inferred from `$schema`, else `"2020-12"` |
 | `level` | string | no | Diagnostic level: `"error"`, `"warn"`, `"info"`, or `"hint"`; default `"error"` |
 
 - Entries are evaluated in declaration order; the **first** matching entry applies to a file.
@@ -175,15 +187,26 @@ bantay does not download or bundle schemas. Vendor the schema files you need int
 (usually under `schemas/`) and reference them from `schema(...)` or `[[schemas]]`. Upstream sources
 to copy from at release time include:
 
-- OpenAPI 3.0/3.1/3.2 meta-schemas: `https://spec.openapis.org/oas/` (OpenAPI 3.1 Schema Objects are
-  JSON Schema 2020-12 supersets; OpenAPI 3.0 uses its own dialect of JSON Schema).
-- Docker Compose specification schema:
+- **OpenAPI 3.0/3.1/3.2 meta-schemas:** `https://spec.openapis.org/oas/`.
+  - The official OpenAPI 3.0 meta-schema is JSON Schema **draft-04**; bantay supports `"draft-04"`,
+    so it can be vendored and used directly (OpenAPI 3.0 Schema Objects themselves use the older
+    Wright Draft 00 subset and are not identical to plain draft-04 validation).
+  - OpenAPI 3.1/3.2 Schema Objects are JSON Schema 2020-12 supersets. The `schema/` iterations
+    validate document structure only; `schema-base/` validates Schema Objects too but contains
+    external `$ref`s (for example to the dialect/meta-schema URIs). Because bantay rejects remote
+    schema references, vendor/bundle `schema-base/` and rewrite its external `$ref`s to
+    repository-local relative files before use.
+- **Docker Compose specification schema:**
   `https://github.com/compose-spec/compose-spec/blob/main/schema/compose-spec.json`.
-- Kubernetes JSON Schemas generated from the Kubernetes OpenAPI spec, for example the
+- **Kubernetes JSON Schemas** generated from the Kubernetes OpenAPI spec, for example the
   `kubernetes-json-schema` registry used by kubeconform; CustomResourceDefinitions must be converted
   to JSON Schema first.
-- JSON Schema 2020-12 and draft-07 meta-schemas: `https://json-schema.org/`.
-- TOML schemas such as the SchemaStore manifests for `Cargo.toml` and `pyproject.toml`.
+- **JSON Schema meta-schemas:** 2020-12, draft-07, and draft-04 (`https://json-schema.org/`).
+- **TOML schemas:** SchemaStore manifests for `Cargo.toml` and `pyproject.toml` are separate files
+  (`cargo.json` and `pyproject.json`), not interchangeable. SchemaStore manifests are **not
+  standalone**: they reference companion schema files with relative `$ref`s and/or absolute
+  `https://www.schemastore.org/...` `$ref`s. Vendor every referenced file and rewrite remote/absolute
+  `$ref`s to repository-local relative paths before using them with bantay.
 
 These are references, not bundled assets. Keeping copies in the repository makes validation
 deterministic and offline-safe.
