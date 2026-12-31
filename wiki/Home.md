@@ -34,6 +34,7 @@ repositories; see [Testing rules](https://github.com/karlrobeck/bantay/wiki/Lang
 | --- | --- |
 | Understand the language and rulebase concepts | [Language overview](https://github.com/karlrobeck/bantay/wiki/Language-Overview) |
 | Learn the syntax, patterns, and evaluation rules | [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax) · [Patterns](https://github.com/karlrobeck/bantay/wiki/Language-Patterns) · [Rules](https://github.com/karlrobeck/bantay/wiki/Language-Rules) |
+| Run the CLI and read diagnostics and exit codes | [CLI](https://github.com/karlrobeck/bantay/wiki/Reference-CLI) |
 | Enforce repository structure and naming | [File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions) · [Repository convention examples](https://github.com/karlrobeck/bantay/wiki/Examples-Repository-Conventions) |
 | Enforce dependency boundaries between code files | [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies) · [Dependency examples](https://github.com/karlrobeck/bantay/wiki/Examples-Dependencies) |
 | Test rules with fixtures and assertions | [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing) · [Testing examples](https://github.com/karlrobeck/bantay/wiki/Examples-Testing) |
