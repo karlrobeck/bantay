@@ -1,9 +1,14 @@
-//! Feature slices of the bantay binary: tokenizer, parser, and CLI.
+//! Feature slices of the bantay binary: tokenizer, parser, path patterns, and CLI.
 
 pub mod cli;
 pub mod parser;
-// Consumed by configuration, repository selection, and rulebase validation (#21-#24); remove
-// this allow once those slices use the path-pattern API.
-#[allow(dead_code)]
+// Consumed by configuration, repository selection, and rulebase validation (#21-#24).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "consumed by #21-#24; remove then")
+)]
 pub mod path_pattern;
 pub mod tokenizer;
+
+#[cfg(test)]
+mod tests;

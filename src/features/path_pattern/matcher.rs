@@ -5,15 +5,19 @@ use std::collections::BTreeSet;
 use crate::features::path_pattern::Bindings;
 use crate::features::path_pattern::syntax::{Atom, Segment};
 
-pub fn match_path(segments: &[Segment], path: &str, scope: &Bindings) -> Option<Bindings> {
+pub(super) fn match_path(
+    segments: &[Segment],
+    capture_names: &BTreeSet<String>,
+    path: &str,
+    scope: &Bindings,
+) -> Option<Bindings> {
     let path_segments = split_normalized_path(path)?;
-    let names = capture_names(segments);
     let initial: Bindings = scope
         .iter()
-        .filter(|(name, _)| names.contains(name.as_str()))
+        .filter(|(name, _)| capture_names.contains(name.as_str()))
         .map(|(name, value)| (name.clone(), value.clone()))
         .collect();
-    match_segments(segments, &path_segments, initial)
+    match_segments(segments, &path_segments, &initial)
 }
 
 fn split_normalized_path(path: &str) -> Option<Vec<&str>> {
@@ -30,29 +34,19 @@ fn split_normalized_path(path: &str) -> Option<Vec<&str>> {
     Some(segments)
 }
 
-fn capture_names(segments: &[Segment]) -> BTreeSet<&str> {
-    let mut names = BTreeSet::new();
-    for segment in segments {
-        if let Segment::Atoms(atoms) = segment {
-            for atom in atoms {
-                if let Atom::Capture(name) = atom {
-                    names.insert(name.as_str());
-                }
-            }
-        }
-    }
-    names
-}
-
-fn match_segments(pattern: &[Segment], path: &[&str], bindings: Bindings) -> Option<Bindings> {
+fn match_segments(pattern: &[Segment], path: &[&str], bindings: &Bindings) -> Option<Bindings> {
     let Some((first, rest)) = pattern.split_first() else {
-        return path.is_empty().then_some(bindings);
+        return if path.is_empty() {
+            Some(bindings.clone())
+        } else {
+            None
+        };
     };
     match first {
         Segment::DoubleStar => {
             // Greedy: try consuming as many path segments as possible first.
             for consumed in (0..=path.len()).rev() {
-                if let Some(result) = match_segments(rest, &path[consumed..], bindings.clone()) {
+                if let Some(result) = match_segments(rest, &path[consumed..], bindings) {
                     return Some(result);
                 }
             }
@@ -60,37 +54,52 @@ fn match_segments(pattern: &[Segment], path: &[&str], bindings: Bindings) -> Opt
         }
         Segment::Atoms(atoms) => {
             let (segment, remaining) = path.split_first()?;
-            let bindings = match_atoms(atoms, segment, &bindings)?;
-            match_segments(rest, remaining, bindings)
+            let chars: Vec<char> = segment.chars().collect();
+            match_atoms(atoms, &chars, 0, rest, remaining, bindings)
         }
     }
 }
 
-fn match_atoms(atoms: &[Atom], segment: &str, bindings: &Bindings) -> Option<Bindings> {
-    let chars: Vec<char> = segment.chars().collect();
-    match_atoms_from(atoms, &chars, 0, bindings)
-}
-
-fn match_atoms_from(
+fn match_atoms(
     atoms: &[Atom],
     chars: &[char],
     char_index: usize,
+    rest_segments: &[Segment],
+    rest_path: &[&str],
     bindings: &Bindings,
 ) -> Option<Bindings> {
-    let Some((atom, rest)) = atoms.split_first() else {
-        return (char_index == chars.len()).then(|| bindings.clone());
+    let Some((atom, rest_atoms)) = atoms.split_first() else {
+        return if char_index == chars.len() {
+            match_segments(rest_segments, rest_path, bindings)
+        } else {
+            None
+        };
     };
     match atom {
         Atom::Literal(expected) => {
             if chars.get(char_index) == Some(expected) {
-                match_atoms_from(rest, chars, char_index + 1, bindings)
+                match_atoms(
+                    rest_atoms,
+                    chars,
+                    char_index + 1,
+                    rest_segments,
+                    rest_path,
+                    bindings,
+                )
             } else {
                 None
             }
         }
         Atom::Question => {
             if char_index < chars.len() && chars[char_index] != '/' {
-                match_atoms_from(rest, chars, char_index + 1, bindings)
+                match_atoms(
+                    rest_atoms,
+                    chars,
+                    char_index + 1,
+                    rest_segments,
+                    rest_path,
+                    bindings,
+                )
             } else {
                 None
             }
@@ -98,7 +107,9 @@ fn match_atoms_from(
         Atom::Star => {
             // Greedy: try consuming as many characters as possible first.
             for next in (char_index..=chars.len()).rev() {
-                if let Some(result) = match_atoms_from(rest, chars, next, bindings) {
+                if let Some(result) =
+                    match_atoms(rest_atoms, chars, next, rest_segments, rest_path, bindings)
+                {
                     return Some(result);
                 }
             }
@@ -108,10 +119,12 @@ fn match_atoms_from(
             for alternative in alternatives {
                 let alternative_chars: Vec<char> = alternative.chars().collect();
                 if chars[char_index..].starts_with(&alternative_chars) {
-                    if let Some(result) = match_atoms_from(
-                        rest,
+                    if let Some(result) = match_atoms(
+                        rest_atoms,
                         chars,
                         char_index + alternative_chars.len(),
+                        rest_segments,
+                        rest_path,
                         bindings,
                     ) {
                         return Some(result);
@@ -120,15 +133,25 @@ fn match_atoms_from(
             }
             None
         }
-        Atom::Capture(name) => match_capture(rest, chars, char_index, name, bindings),
+        Atom::Capture(name) => match_capture(
+            rest_atoms,
+            chars,
+            char_index,
+            name,
+            rest_segments,
+            rest_path,
+            bindings,
+        ),
     }
 }
 
 fn match_capture(
-    rest: &[Atom],
+    rest_atoms: &[Atom],
     chars: &[char],
     char_index: usize,
     name: &str,
+    rest_segments: &[Segment],
+    rest_path: &[&str],
     bindings: &Bindings,
 ) -> Option<Bindings> {
     if let Some(bound) = bindings.get(name) {
@@ -137,7 +160,14 @@ fn match_capture(
             return None;
         }
         if chars[char_index..].starts_with(&bound_chars) {
-            return match_atoms_from(rest, chars, char_index + bound_chars.len(), bindings);
+            return match_atoms(
+                rest_atoms,
+                chars,
+                char_index + bound_chars.len(),
+                rest_segments,
+                rest_path,
+                bindings,
+            );
         }
         return None;
     }
@@ -150,7 +180,9 @@ fn match_capture(
         let value: String = chars[char_index..next].iter().collect();
         let mut extended = bindings.clone();
         extended.insert(name.to_owned(), value);
-        if let Some(result) = match_atoms_from(rest, chars, next, &extended) {
+        if let Some(result) =
+            match_atoms(rest_atoms, chars, next, rest_segments, rest_path, &extended)
+        {
             return Some(result);
         }
     }

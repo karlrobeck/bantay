@@ -40,10 +40,12 @@ pub enum PathPatternErrorKind {
     DotDotSegment,
     /// A `{name}` capture does not match `[a-z_][a-z0-9_]*`.
     InvalidCaptureName(String),
-    /// A `{name}` capture uses an active or future-reserved keyword.
+    /// A `{name}` capture uses an active or future-reserved word.
     ReservedCaptureName(String),
     /// A `{name}` capture appears where captures are forbidden.
     CaptureNotAllowed(String),
+    /// A brace construct has no content (`{}`).
+    EmptyBraces,
     /// An alternation contains an empty alternative.
     EmptyAlternation,
     /// An alternation contains something other than literal alternatives.
@@ -67,7 +69,7 @@ impl fmt::Display for PathPatternErrorKind {
             Self::DotDotSegment => f.write_str("path pattern cannot contain a `..` segment"),
             Self::InvalidCaptureName(name) => write!(f, "invalid capture name `{name}`"),
             Self::ReservedCaptureName(name) => {
-                write!(f, "capture name `{name}` is a reserved keyword")
+                write!(f, "capture name `{name}` is a reserved word")
             }
             Self::CaptureNotAllowed(name) => {
                 write!(
@@ -75,6 +77,7 @@ impl fmt::Display for PathPatternErrorKind {
                     "capture `{{{name}}}` is not allowed in this path pattern"
                 )
             }
+            Self::EmptyBraces => f.write_str("path pattern braces cannot be empty"),
             Self::EmptyAlternation => {
                 f.write_str("path pattern alternation cannot have empty alternatives")
             }

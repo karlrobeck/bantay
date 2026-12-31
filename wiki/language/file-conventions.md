@@ -61,8 +61,13 @@ Rules for path patterns:
   component must be identical.
 - If a capture name is already bound in the enclosing `where` scope (for example from an earlier
   condition), the occurrence in a nested path pattern must equal the bound value.
-- Alternation `{a,b}` is for literal alternatives; it does not contain globs or captures. Capture
-  braces contain only an identifier.
+- Alternation `{a,b}` is for literal alternatives; it does not contain globs or captures, and an
+  alternative cannot be `.` or `..`. Capture braces contain only an identifier.
+- Matching is deterministic: segments and atoms match left to right, and `*`, `**`, alternations,
+  and captures are greedy with backtracking (a longer capture is tried first; a repeated capture's
+  backreference can force a shorter earlier capture).
+- `**` is recursive only as a complete segment. Elsewhere each `*` is an ordinary segment wildcard,
+  so `a**b` matches like `a*b`. Unescaped `[` and `]` are literal characters.
 - Escapes inside `p"..."`: `\"`, `\\`, `\*`, `\?`, `\{`, `\}`, `\[`, `\]`. Any other backslash is a
   lexical error.
 - `**` matches zero or more segments: `src/**` matches `src` itself and everything beneath it, and

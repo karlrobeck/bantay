@@ -1,3 +1,5 @@
+//! Reserved words of the v0.1.0 language shared by the tokenizer and path-pattern validation.
+
 /// The 29 active keywords of the v0.1.0 language.
 ///
 /// Keywords are lexed as identifiers and matched case-sensitively; this enum backs

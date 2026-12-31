@@ -7,7 +7,7 @@ use crate::shared::span::Span;
 
 /// One `/`-separated segment of a compiled path pattern.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Segment {
+pub(super) enum Segment {
     /// A complete `**` segment matching zero or more path segments.
     DoubleStar,
     /// A segment made of literal and wildcard atoms.
@@ -16,7 +16,7 @@ pub enum Segment {
 
 /// One atom within a path-pattern segment.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Atom {
+pub(super) enum Atom {
     Literal(char),
     Star,
     Question,
@@ -32,7 +32,11 @@ struct BraceChar {
 }
 
 /// Parses and validates `text`, tagging every error with `span`.
-pub fn parse(text: &str, span: Span, mode: CaptureMode) -> Result<Vec<Segment>, PathPatternError> {
+pub(super) fn parse(
+    text: &str,
+    span: Span,
+    mode: CaptureMode,
+) -> Result<Vec<Segment>, PathPatternError> {
     if text.is_empty() {
         return Err(error(span, PathPatternErrorKind::Empty));
     }
@@ -86,7 +90,20 @@ pub fn parse(text: &str, span: Span, mode: CaptureMode) -> Result<Vec<Segment>, 
         return Err(error(span, PathPatternErrorKind::EmptySegment));
     }
     segments.push(finish_segment(current, span)?);
-    Ok(segments)
+    Ok(collapse_double_stars(segments))
+}
+
+fn collapse_double_stars(segments: Vec<Segment>) -> Vec<Segment> {
+    let mut collapsed: Vec<Segment> = Vec::with_capacity(segments.len());
+    for segment in segments {
+        if matches!(segment, Segment::DoubleStar)
+            && matches!(collapsed.last(), Some(Segment::DoubleStar))
+        {
+            continue;
+        }
+        collapsed.push(segment);
+    }
+    collapsed
 }
 
 const fn error(span: Span, kind: PathPatternErrorKind) -> PathPatternError {
@@ -112,7 +129,14 @@ fn finish_segment(atoms: Vec<Atom>, span: Span) -> Result<Segment, PathPatternEr
             return Err(error(span, PathPatternErrorKind::DotDotSegment));
         }
     }
-    Ok(Segment::Atoms(atoms))
+    let mut collapsed: Vec<Atom> = Vec::with_capacity(atoms.len());
+    for atom in atoms {
+        if matches!(atom, Atom::Star) && matches!(collapsed.last(), Some(Atom::Star)) {
+            continue;
+        }
+        collapsed.push(atom);
+    }
+    Ok(Segment::Atoms(collapsed))
 }
 
 /// Parses an escape at `index` (which must point at `\`), returning the literal and next index.
@@ -211,6 +235,12 @@ fn parse_alternation(
             }
             text.push(brace_char.ch);
         }
+        if text == "." {
+            return Err(error(span, PathPatternErrorKind::DotSegment));
+        }
+        if text == ".." {
+            return Err(error(span, PathPatternErrorKind::DotDotSegment));
+        }
         alternatives.push(text);
     }
     Ok((Atom::Alternation(alternatives), next))
@@ -223,7 +253,7 @@ fn parse_capture(
     next: usize,
 ) -> Result<(Atom, usize), PathPatternError> {
     if name.is_empty() {
-        return Err(error(span, PathPatternErrorKind::EmptyAlternation));
+        return Err(error(span, PathPatternErrorKind::EmptyBraces));
     }
     if !is_capture_name(&name) {
         return Err(error(span, PathPatternErrorKind::InvalidCaptureName(name)));
