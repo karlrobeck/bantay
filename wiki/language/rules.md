@@ -1,8 +1,9 @@
 # Rules
 
 A `.bantay` file declares one rule: an identifier, metadata, and exactly one body. This page
-describes the three rule bodies and the diagnostics and fixes they produce. The normative grammar
-is in [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax).
+describes the three rule bodies, the code and document rule families, and the diagnostics and fixes
+they produce. The normative grammar is in
+[Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax).
 
 ## Rule anatomy
 
@@ -31,22 +32,34 @@ rule no_console_log {
 | `title` | Optional human-readable name; defaults to the rule ID |
 | `description` | Optional explanation; also used as the default message for layout requirements |
 | `level` | Optional `"error"`, `"warn"`, `"info"`, `"hint"`, or `"off"`; defaults to `"warn"` |
-| `languages` | Code rules only; defaults to the configured languages (all three supported languages) |
+| `languages` | `pattern` rules only; defaults to the configured languages (all eight supported languages); effective languages must belong to one family |
+| `profile` | Data-family `pattern` rules only; profile ID (`openapi`, `json_schema`, `compose`, `kubernetes`) |
+| `resolve_refs` | Data-family `pattern` rules only; boolean, default `false` |
 | `tags` | Optional list of strings |
 | Body | Exactly one of `pattern`, `files`, or `layout` |
 
 `level` in `bantay.toml` overrides the rule's level; see
 [Rulebase and configuration](https://github.com/karlrobeck/bantay/wiki/Reference-Rulebase).
+`languages`, `profile`, and `resolve_refs` are invalid on `files` and `layout` rules.
 
-## Code rules (`pattern`)
+## Pattern rules
 
-A code rule matches the [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) of each
-target file. It reports findings through `register_diagnostic` and can attach rewrites.
+A `pattern` rule targets one language family: **code** (`rust`, `typescript`, `javascript`),
+**data** (`json`, `yaml`, `toml`), or **markup** (`xml`, `html`). It matches the
+[UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) of each target file, reports
+findings through `register_diagnostic`, and (for code rules only) can attach rewrites. Mixing
+language families in one rule is a validation error.
+
+### Code rules
+
+A code rule matches the Code UAST of each target file. It reports findings through
+`register_diagnostic` and can attach rewrites.
 
 - **Languages and snippets.** If `languages` lists one language (or config resolves to one
-  language), bare backtick snippets are parsed in that language. When a rule targets several
+  language), bare backtick snippets are parsed in that language. When a rule targets several code
   languages, use language-tagged snippets (`typescript"..."`) and/or language-neutral UAST node
-  patterns. Bare backtick snippets in a multi-language rule are a validation error.
+  patterns. Bare backtick snippets in a multi-language rule are a validation error. Snippets are
+  invalid in data and markup rules.
 - **Matching.** The top-level pattern is tested at every node in the file. Use `contains`, `within`,
   `program(...)`, or node fields to express relationships.
 - **Diagnostic target.** `register_diagnostic(span = ...)` requires a metavariable bound to a UAST
@@ -114,6 +127,61 @@ UAST node patterns match all listed languages directly. Rewrites in a multi-lang
 language-tagged; a rewrite whose tag does not match the current file language does not apply, so
 prefer per-language arms for rules with fixes.
 
+### Document rules (data and markup)
+
+Document rules match the Document UAST using selector literals (`jp"..."` for data, `xp"..."` for
+markup) and document node patterns. Their top-level pattern is matched against the **document
+subject**: each YAML document root value (or the single root value for JSON/TOML) for data rules,
+and the `document` node for markup rules. They are diagnostics only in v0.1.0.
+
+- **Selectors.** `jp"..."` selects from the data view (RFC 9535 JSONPath plus `~`,
+  `@property`/`@key`, `@path`); `xp"..."` uses an XPath 1.0 subset over the XML/HTML tree. At top
+  level the selector subject is the document subject; inside `$x <: jp"..."` it is `$x`. Each
+  selected node is a UAST node with a span and binds in turn with `as $x`; zero matches means no
+  match. See [Patterns](https://github.com/karlrobeck/bantay/wiki/Language-Patterns) and
+  [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats).
+- **Diagnostic target.** `register_diagnostic(span = ...)` requires a metavariable bound to a
+  document UAST node (selector result, `mapping`, `element`, `scalar`, `~` key node, ...). Data and
+  markup rules must not use `path` diagnostics; `files` rules use `path`.
+- **Profiles.** `profile = openapi | json_schema | compose | kubernetes` restricts the rule to
+  documents detected as that profile (per document for YAML multi-document files). Profiles detect
+  and gate only; they do not bundle schemas or rules. See
+  [Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles).
+- **References and schema.** `resolve_refs = true` resolves `$ref` mappings in the data view
+  (internal JSON Pointers and repo-relative files; errors for external references, escapes outside
+  the repository root, and cycles). `schema(file = p"...", dialect = "...")` is a built-in pattern
+  that matches a data node validating against a repository-local JSON Schema file. Both are valid
+  only in data-family rules.
+- **Predefined metavariables.** `$document` is the file's root `document` node; `$filename` is the
+  file path. `$program` is not available in document rules.
+- **No fixes.** Data and markup rules are diagnostics only: `=>` and `fix_kind` are validation
+  errors. Malformed documents report parse diagnostics and are skipped by pattern rules; `files` and
+  `layout` rules still run.
+
+```bantay
+rule openapi_operation_summary {
+  level = "warn",
+  description = "Every operation needs a summary.",
+  profile = openapi,
+  languages = [json, yaml],
+  pattern jp"$.paths.*[?(@property == 'get' || @property == 'post')]" as $operation where {
+    ! $operation <: jp"$.summary",
+    register_diagnostic(span = $operation, message = "Add a summary to this operation.")
+  }
+}
+```
+
+```bantay
+rule html_img_requires_alt {
+  level = "warn",
+  description = "Images need alt text.",
+  languages = [html],
+  pattern xp"//img[not(@alt)]" as $img where {
+    register_diagnostic(span = $img, message = "Add an alt attribute to every image.")
+  }
+}
+```
+
 ## File rules (`files`)
 
 A file rule evaluates each repository file whose path matches the selector and reports when all
@@ -139,7 +207,7 @@ rule vertical_slicing_layout {
 - `register_diagnostic(path = ..., message = ...)` requires a path value (`$filename` or a `p"..."`
   literal) and a message. `span` is invalid on file rules.
 - File rules are diagnostics only in v0.1.0: `fix_kind` and `=>` are invalid.
-- `languages` metadata is invalid on file rules.
+- `languages`, `profile`, and `resolve_refs` metadata are invalid on file rules.
 
 The full path pattern language, capture rules, and required-layout patterns are documented in
 [File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions).
@@ -166,7 +234,8 @@ rule repository_baseline {
   using the item's `message`, or the rule's `description` when `message` is omitted.
 - Concrete required paths are targeted as path diagnostics; patterns with wildcards are reported at
   the repository level.
-- Layout rules have no `where` block and no fixes.
+- Layout rules have no `where` block and no fixes. `languages`, `profile`, and `resolve_refs`
+  metadata are invalid on layout rules.
 
 ## Diagnostics and fixes
 
@@ -174,8 +243,8 @@ A diagnostic contains:
 
 - the rule ID and effective severity,
 - the message from `register_diagnostic` or the layout `require` item,
-- a target: a source span for code rules, or a repository path for file rules and concrete layout
-  requirements.
+- a target: a source span for code, data, and markup rules, or a repository path for file rules and
+  concrete layout requirements.
 
 `register_diagnostic` signatures:
 
@@ -186,8 +255,9 @@ register_diagnostic(path = <path>, message = <string>, severity = <string>?)
 
 - `message` is required in both forms.
 - `severity` is optional in both forms and defaults to the rule's effective level.
-- `fix_kind` is allowed only on span diagnostics in code rules.
-- `span` and `path` are mutually exclusive.
+- `fix_kind` is allowed only on span diagnostics in code-family rules.
+- `span` and `path` are mutually exclusive. Data and markup rules use `span`; `files` and `layout`
+  rules use `path`.
 
 ### Fix safety
 
@@ -196,15 +266,17 @@ register_diagnostic(path = <path>, message = <string>, severity = <string>?)
 - `"unsafe"`: the rewrite may change behavior; it is the default when `fix_kind` is omitted.
 
 Fixes replace the source span of the matched node with the rendered replacement snippet. They are
-applied only to code rules; file and layout rules never modify the repository in v0.1.0. Formatting
-of the surrounding file and comments inside the replaced span are not preserved. Rewrites are
-single-file; cross-file edits, file creation, and file renames are future work.
+applied only to code-family rules; data, markup, file, and layout rules never modify files in
+v0.1.0. Formatting of the surrounding file and comments inside the replaced span are not preserved.
+Rewrites are single-file; cross-file edits, file creation, and file renames are future work.
 
 ## Validation
 
-v0.1.0 rejects invalid rule files before evaluation: unknown metadata keys, missing or multiple rule
-bodies, `languages` on file/layout rules, rules without a diagnostic (or layout rules without
-`require`), bare snippets in multi-language code rules, wrong diagnostic arguments, fixes in file or
-layout rules, captures in `layout` requirements, invalid path patterns, and unknown UAST node kinds
-or fields. The complete list is in
+v0.1.0 rejects invalid rule files before evaluation: unknown metadata keys or language/profile IDs,
+missing or multiple rule bodies, `languages`/`profile`/`resolve_refs` on file/layout rules, mixed
+language families, rules without a diagnostic (or layout rules without `require`), bare snippets in
+multi-language or document rules, selectors/schema predicates in the wrong family, profile/language
+incompatibilities, wrong diagnostic arguments, fixes in non-code rules, captures in `layout`
+requirements, invalid path patterns, invalid selectors, invalid schema files or references, and
+unknown UAST node kinds or fields. The complete list is in
 [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax#validation-errors).

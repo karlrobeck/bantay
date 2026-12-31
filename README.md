@@ -16,8 +16,13 @@ The v0.1.0 language specification lives in the [bantay wiki](https://github.com/
 - [Tokens](https://github.com/karlrobeck/bantay/wiki/Reference-Tokens) and
   [Keywords](https://github.com/karlrobeck/bantay/wiki/Reference-Keywords)
 - [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) and
-  [supported languages](https://github.com/karlrobeck/bantay/wiki/Reference-Languages)
+  [supported languages](https://github.com/karlrobeck/bantay/wiki/Reference-Languages) (Rust and
+  TypeScript/JavaScript syntax-to-UAST matrices)
 - [File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions)
+- [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats) (JSON,
+  YAML, TOML, XML, HTML) and
+  [profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles) (OpenAPI, JSON Schema,
+  Compose, Kubernetes)
 
 ## Installation
 

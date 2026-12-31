@@ -50,8 +50,9 @@ Source files map to flat wiki page names (the wiki has a flat page namespace):
   (`https://github.com/karlrobeck/bantay/wiki/Reference-Tokens`) so links work both in the
   repository view and on the wiki. `_Sidebar.md` uses flat page names.
 - Keep `wiki/references/tokens.md` and `wiki/references/keywords.md` in sync with
-  `wiki/language/syntax.md`, `wiki/language/file-conventions.md`, and
-  `wiki/references/uast.md` whenever the language changes.
+  `wiki/language/syntax.md`, `wiki/language/file-conventions.md`,
+  `wiki/language/document-formats.md`, `wiki/language/profiles.md`,
+  `wiki/references/languages.md`, and `wiki/references/uast.md` whenever the language changes.
 
 Publishing requires the wiki repository to exist. GitHub creates `bantay.wiki.git` only after the
 first page is saved in the repository's Wiki tab; this is a one-time manual step. After that:

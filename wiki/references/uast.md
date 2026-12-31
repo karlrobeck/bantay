@@ -1,27 +1,40 @@
 # UAST
 
 The **bantay UAST** (unified abstract syntax tree) is the language-neutral representation that
-Rust, TypeScript, and JavaScript source code is lowered to before code rules run. Rules match one
-node model regardless of source language, while preserving language-specific detail through
-`native_kind`, extension node kinds, and the `unknown` fallback.
+source code and structured documents are lowered to before rules run. It has two node families:
 
-This page defines **UAST version 0.1**, shipped with bantay v0.1.0. The model draws on cross-language
-AST designs such as [JetBrains UAST](https://plugins.jetbrains.com/docs/intellij/uast.html),
-Semgrep's generic AST, and tree-sitter-style field names; the catalogue below is bantay's own
-contract.
+- **Code UAST** for Rust, TypeScript, and JavaScript.
+- **Document UAST** for data formats (JSON, YAML, TOML) and markup formats (XML, HTML).
+
+Both families share one node envelope, span model, and fallback mechanism. Rules match one model
+regardless of source language, while preserving language-specific detail through `native_kind`,
+extension node kinds, and the `unknown` fallback.
+
+This page defines **UAST version 0.2**, shipped with bantay v0.1.0. UAST 0.2 adds the Document UAST
+on top of the UAST 0.1 code catalogue. The model draws on cross-language AST designs such as
+[JetBrains UAST](https://plugins.jetbrains.com/docs/intellij/uast.html), Semgrep's generic AST, and
+tree-sitter-style field names; the catalogue below is bantay's own contract.
 
 ## Design goals
 
-1. **One core vocabulary.** Common constructs (functions, calls, variables, conditionals, imports,
-   types, patterns, attributes) use the same node kinds and field names in every language.
-2. **Lossless locations.** Every node has a source span precise enough for diagnostics and fixes.
+1. **One core vocabulary per family.** Code constructs (functions, calls, variables, conditionals,
+   imports, types, patterns, attributes) share one set of node kinds across code languages; data
+   constructs share `mapping`/`entry`/`sequence`/`scalar` across JSON, YAML, and TOML; markup
+   constructs share `element`/`attribute`/`text` across XML and HTML.
+2. **Lossless locations.** Every node has a source span precise enough for diagnostics (and for code
+   fixes). Document rules are diagnostics-only in v0.1.0.
 3. **Honest differences.** Where languages differ, core nodes keep a shared shape and record the
-   difference in a documented field (for example `kind`, `style`, `fallthrough`, `native_kind`);
-   constructs with no shared equivalent use namespaced extension kinds or `unknown`.
+   difference in a documented field (for example `kind`, `style`, `fallthrough`, `implied`,
+   `native_kind`); constructs with no shared equivalent use namespaced extension kinds or `unknown`.
 4. **Stable, additive schema.** Kinds and fields are a contract; changes follow the versioning
    policy below.
 5. **Snippet compatibility.** A code snippet in a `.bantay` rule is parsed in its language and
    lowered with the same rules as source files, so snippets and node patterns match each other.
+   Data and markup rules use UAST node patterns and selectors instead of snippets.
+6. **Raw and resolved views.** Data documents preserve raw syntax (anchors, aliases, merge keys,
+   duplicate keys, `$ref` mappings) in the UAST, while selectors evaluate a resolved **data view**
+   (anchors/merge keys expanded; `$ref` resolved only when `resolve_refs = true`). Node patterns and
+   selector results are always UAST nodes with spans.
 
 ## Node model
 
@@ -51,21 +64,33 @@ Every node is a JSON-compatible object:
 - `span` (object, required): source location. `start` and `end` each contain `byte` (0-based byte
   offset, end exclusive), `line` (1-based), and `column` (1-based count of Unicode scalar values
   from the start of the line).
-- `language` (string, required): `rust`, `typescript`, or `javascript`; inherited by every node
-  from the file.
+- `language` (string, required): one of the supported language IDs (`rust`, `typescript`,
+  `javascript`, `json`, `yaml`, `toml`, `xml`, `html`); inherited by every node from the file.
 - `native_kind` (string, optional): the source parser's node kind. It is implementation-defined,
   informational, and not a matchable field on core nodes. Rules must not depend on its value.
 
-**Root node.** Every file lowers to a single `program` node:
+**Code root node.** Every code file lowers to a single `program` node:
 
 - `program`: `path: string` (repository-relative POSIX path), `language: string` (language ID),
   `body: list<node>`, `comments: list<comment>`.
 
-**Comments.** Comments are collected in `program.comments`, not in `body`, so structural patterns
-are not disturbed:
+**Document root node.** Every data or markup file lowers to a single `document` node:
+
+- `document`: `path: string` (repository-relative POSIX path), `language: string` (language ID),
+  `body: list<node>`, `comments: list<comment>`. For JSON and TOML, `body` holds one root value node;
+  for YAML it holds one root value node per document in source order; for XML and HTML it holds the
+  top-level prolog/doctype/comment/element nodes.
+
+**Comments.** For code, comments are collected in `program.comments`, not in `body`, so structural
+patterns are not disturbed:
 
 - `comment`: `kind: "line" | "block" | "doc"`, `text: string` (raw source text including
   delimiters).
+
+For data documents, comments are collected in `document.comments` using the same `comment` shape
+(`kind` is `line` or `block`; `doc` is not produced). For markup, comments are ordinary nodes in the
+tree (`comment` with `kind` and `text`) so XPath can select them; they are also referenced from
+`document.comments` in document order.
 
 **Unknown construct.** Any source construct not covered by the catalogue lowers to:
 
@@ -79,11 +104,15 @@ change between parser updates.
 optional field that is `null` when absent. Fields that are not listed do not exist; node patterns
 may omit fields they do not care about.
 
-## Core node catalogue
+## Code UAST catalogue
+
+The code catalogue below covers the `code` language family (`rust`, `typescript`, `javascript`).
+Its per-language syntax mapping is documented in the
+[syntax to UAST matrix](https://github.com/karlrobeck/bantay/wiki/Reference-Languages#syntax-to-uast-matrix-rust-typescript-javascript).
 
 ### Structure
 
-- `program`: see root node above.
+- `program`: see code root node above.
 - `block`: `body: list<node>`.
 - `comment`: see comments above.
 - `unknown`: see unknown construct above.
@@ -207,10 +236,10 @@ and rules that match them are implicitly language-specific (pair them with `lang
   - `jsx_attribute`: `name: string`, `value: node | null`.
   - `jsx_expression`: `expression: node | null`.
 
-## Normalization rules
+## Code normalization rules
 
-The lowering from source languages to UAST applies these shared rules. Per-language construct
-mappings and coverage gaps are in
+The lowering from code languages to UAST applies these shared rules. The complete per-language
+matrix and coverage gaps are in
 [Supported languages](https://github.com/karlrobeck/bantay/wiki/Reference-Languages).
 
 | Construct | UAST normalization |
@@ -390,20 +419,257 @@ The `function_definition` fields line up, so a rule such as
 Rust's tail expression lowers to `expression_statement` with a `macro_invocation`, and TypeScript's
 return lowers to `return_statement` with a `template_string`.
 
+## Document UAST catalogue
+
+UAST 0.2 adds two document node families beneath the shared `document` root: **data** (JSON, YAML,
+TOML) and **markup** (XML, HTML). Every node uses the same envelope (`kind`, `fields`, `span`,
+`language`, optional `native_kind`) and every node has a source span.
+
+### Data nodes
+
+Data nodes represent values; formatting, comments, and syntactic styles are preserved through spans,
+`raw` text, and `native_kind`.
+
+- `mapping`: `entries: list<entry>`. Preserves source order and duplicate keys in the raw tree.
+- `entry`: `key: scalar`, `value: node`. The `key` of a mapping entry is always a `scalar`.
+- `sequence`: `items: list<node>`.
+- `scalar`: `kind: "string" | "integer" | "float" | "boolean" | "null" | "date" | "time" | "datetime"`,
+  `value: string` (decoded value text), `raw: string` (exact source spelling). String `value` is
+  unquoted/unescaped; number `value` is the literal text; booleans are `"true"`/`"false"`; `null`
+  has `value: "null"`. Dates/times are produced by TOML and YAML timestamp scalars.
+- `alias`: `name: string` (YAML alias node such as `*defaults`).
+- YAML value nodes (`mapping`, `sequence`, `scalar`) carry optional fields
+  `anchor: string | null` and `tag: string | null`.
+
+**Raw tree versus data view.** The UAST is the raw tree: YAML anchors, aliases, and merge keys
+(`<<`) stay as written, duplicate keys remain as separate `entry` nodes, TOML tables and dotted keys
+keep their written structure, and `$ref` mappings stay as ordinary entries. Selectors (`jp"..."`)
+evaluate a **data view** built from the raw tree:
+
+- YAML anchors and aliases are expanded, and merge keys (`<<: *anchor` or a sequence of aliases)
+  merge the referenced mapping entries into the receiving mapping. Later explicit keys win over
+  merged keys, matching YAML merge-key semantics.
+- TOML tables, inline tables, and dotted keys flatten into nested `mapping` nodes; arrays of tables
+  become `sequence` nodes of `mapping`; inline tables are `mapping` nodes.
+- Duplicate keys are preserved as separate entries in the raw tree. JSON and YAML duplicate keys
+  report parse diagnostics but the document is still evaluated; member lookup in the data view uses
+  last-wins semantics. TOML forbids duplicate keys, so a TOML duplicate is a syntax error and the
+  document is skipped.
+- `$ref` mappings are resolved only when a rule sets `resolve_refs = true` (see
+  [Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles)).
+- YAML multi-document files keep one root value node per document in `document.body`; selectors and
+  top-level document patterns are evaluated once per document root value.
+- Syntax errors produce parse diagnostics at the offending node/span. A malformed document is not
+  evaluated by pattern rules; file and layout rules still apply.
+
+Example JSON document:
+
+```json
+{"name": "bantay", "tags": ["lint"], "replicas": 2, "enabled": true}
+```
+
+Abbreviated UAST (`span` and `native_kind` omitted):
+
+```json
+{
+  "kind": "document",
+  "fields": {
+    "path": "config/app.json",
+    "language": "json",
+    "comments": [],
+    "body": [
+      {
+        "kind": "mapping",
+        "fields": {
+          "entries": [
+            {
+              "kind": "entry",
+              "fields": {
+                "key": { "kind": "scalar", "fields": { "kind": "string", "value": "name", "raw": "\"name\"" } },
+                "value": { "kind": "scalar", "fields": { "kind": "string", "value": "bantay", "raw": "\"bantay\"" } }
+              }
+            },
+            {
+              "kind": "entry",
+              "fields": {
+                "key": { "kind": "scalar", "fields": { "kind": "string", "value": "tags", "raw": "\"tags\"" } },
+                "value": {
+                  "kind": "sequence",
+                  "fields": {
+                    "items": [
+                      { "kind": "scalar", "fields": { "kind": "string", "value": "lint", "raw": "\"lint\"" } }
+                    ]
+                  }
+                }
+              }
+            },
+            {
+              "kind": "entry",
+              "fields": {
+                "key": { "kind": "scalar", "fields": { "kind": "string", "value": "replicas", "raw": "\"replicas\"" } },
+                "value": { "kind": "scalar", "fields": { "kind": "integer", "value": "2", "raw": "2" } }
+              }
+            },
+            {
+              "kind": "entry",
+              "fields": {
+                "key": { "kind": "scalar", "fields": { "kind": "string", "value": "enabled", "raw": "\"enabled\"" } },
+                "value": { "kind": "scalar", "fields": { "kind": "boolean", "value": "true", "raw": "true" } }
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
+```
+
+Example YAML document with anchors and merge keys:
+
+```yaml
+defaults: &defaults
+  image: nginx:1.27
+service:
+  <<: *defaults
+```
+
+In the raw UAST, `defaults` is a `mapping` with `anchor = "defaults"`, and `service` has two entries:
+`<<` with an `alias(name = "defaults")` value and no others. In the data view, `$.service.image` is
+the scalar `nginx:1.27`. A node pattern can still inspect the raw alias:
+`mapping(entries = some { entry(key = scalar(value = "<<"), value = alias(name = "defaults")) })`.
+
+TOML tables and dotted keys use the same data nodes in the data view. For example, in
+
+```toml
+[package]
+name = "bantay"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+```
+
+`jp"$.package.name"` selects the `"bantay"` scalar and `jp"$.dependencies.serde.features[*]"`
+selects the feature strings; in the raw UAST the `package` and `dependencies` tables are `mapping`
+nodes with `native_kind` recording the table form.
+
+### Markup nodes
+
+Markup nodes are shared by XML and HTML. Parser semantics differ (XML is strict and
+namespace-aware; HTML uses the HTML5 tree construction algorithm with implied elements, void
+elements, and raw-text elements), but both lower to the same node kinds.
+
+- `element`: `name: string` (qualified name as written), `local_name: string`,
+  `namespace: string | null` (resolved namespace URI), `attributes: list<attribute>`,
+  `children: list<node>`, `implied: boolean`, `void: boolean`.
+  - `implied` is `true` when the HTML parser inserted the element (`html`, `head`, `body`, omitted
+    optional tags); always `false` for XML.
+  - `void` is `true` for HTML void elements (`area`, `base`, `br`, `col`, `embed`, `hr`, `img`,
+    `input`, `link`, `meta`, `source`, `track`, `wbr`); never true for XML elements.
+- `attribute`: `name: string` (as written), `local_name: string`, `namespace: string | null`,
+  `value: node | null`. `value` is a `text` node or `null` for a valueless HTML attribute.
+  Namespace declarations (`xmlns`, `xmlns:prefix`) are ordinary attributes; namespace resolution is
+  reflected in `element.namespace` / `attribute.namespace`.
+- `text`: `text: string` (decoded text), `raw: string` (source spelling including entities and
+  CDATA markers), `kind: "text" | "cdata" | "raw_text"`. `raw_text` is used for HTML `script`/
+  `style` content.
+- `comment`: `kind: "line" | "block" | "doc"` (markup comments use `kind: "block"`),
+  `text: string` including delimiters.
+- `processing_instruction`: `target: string`, `data: string | null`.
+- `doctype`: `text: string` (raw doctype text).
+
+Example XML:
+
+```xml
+<service name="billing">
+  <endpoint url="https://example.test/billing"/>
+</service>
+```
+
+Abbreviated UAST for the root element (`span` and `native_kind` omitted):
+
+```json
+{
+  "kind": "element",
+  "fields": {
+    "name": "service",
+    "local_name": "service",
+    "namespace": null,
+    "implied": false,
+    "void": false,
+    "attributes": [
+      {
+        "kind": "attribute",
+        "fields": { "name": "name", "local_name": "name", "namespace": null, "value": { "kind": "text", "fields": { "kind": "text", "text": "billing", "raw": "billing" } } }
+      }
+    ],
+    "children": [
+      {
+        "kind": "element",
+        "fields": { "name": "endpoint", "local_name": "endpoint", "namespace": null, "implied": false, "void": false, "attributes": [], "children": [] }
+      }
+    ]
+  }
+}
+```
+
+Example HTML:
+
+```html
+<img src="logo.png">
+```
+
+The HTML5 parser produces a `document` whose body contains implied `html`, `head`, and `body`
+elements (`implied = true`), with the `img` element inside `body` (`void = true`, no children). In
+XML, `<img src="logo.png">` without a closing tag is a well-formedness error. This difference is why
+HTML and XML have separate parsers even though they share markup nodes and XPath selectors.
+
+### Document normalization rules
+
+| Construct | Document UAST normalization |
+| --- | --- |
+| JSON object / array / scalar | `mapping` / `sequence` / `scalar` |
+| YAML block or flow mapping / sequence | `mapping` / `sequence` (flow/block style recorded in `native_kind`) |
+| YAML scalar (plain, quoted, block, tagged) | `scalar` with resolved `kind`; `raw` preserves spelling |
+| YAML anchor / alias / merge key | `anchor` field / `alias` node / `<<` entry in raw tree; expanded in data view |
+| TOML table / array of tables / inline table / array | `mapping` / `sequence` / `mapping` / `sequence` |
+| TOML dotted keys (`a.b = 1`) | Nested `mapping` in the data view; raw tree keeps written keys |
+| TOML date/time values | `scalar(kind = "date" \| "time" \| "datetime")` |
+| Duplicate keys | All entries preserved in raw tree; parse diagnostic reported |
+| Comments in data files | `comment` nodes in `document.comments` |
+| XML element / attribute / text / CDATA / comment / PI / doctype | `element` / `attribute` / `text` / `text(kind = "cdata")` / `comment` / `processing_instruction` / `doctype` |
+| XML namespace declarations and prefixes | Resolved into `namespace` and `local_name`; raw qualified names kept in `name` |
+| HTML implied elements and optional tags | `element` with `implied = true` |
+| HTML void elements | `element` with `void = true`, empty `children` |
+| HTML raw-text elements (`script`, `style`) | `text(kind = "raw_text")` child |
+| HTML case-insensitive tag/attribute names | Lowercased in `name`/`local_name` (`name` is the parser-normalized name) |
+| HTML parser recovery errors / XML well-formedness errors | Parse diagnostics at offending spans; malformed markup is not evaluated by rules |
+| Unsupported or unknown construct | `unknown` with `native_kind`, `text`, lowered `children` |
+
 ## Using UAST in rules
 
 - Node patterns reference kinds and fields from this page, for example
-  `call_expression(callee = member_expression(property = identifier(name = "unwrap")))`.
+  `call_expression(callee = member_expression(property = identifier(name = "unwrap")))` for code or
+  `mapping(entries = some { entry(key = scalar(value = "summary")) })` for data.
 - A node pattern may omit fields it does not constrain; omitted fields match anything.
 - Snippets are lowered with the same rules, so they match the UAST nodes produced by source files.
+  Snippets exist only for code rules; data and markup rules use selectors and node patterns.
 - `unknown` nodes expose `native_kind`, `text`, and `children` for escape-hatch rules. Regexes on
   `text` are the supported way to inspect opaque constructs such as macro arguments.
 - Rules that depend on extension kinds are language-specific and should list the matching language
   in `languages` metadata.
+- Document rules match their top-level pattern against the document subject, not every node:
+  each YAML document root value (or the single root value for JSON/TOML) for data, and the
+  `document` node for markup. `$document` is the file's root `document` node.
+- Selector literals (`jp"..."`, `xp"..."`) return UAST nodes with spans in the raw tree; `$ref`
+  resolution for `jp"..."` depends on `resolve_refs = true`, and schema validation is user-wired
+  through `schema(file = p"...")` (see [Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles)).
 
 ## Versioning
 
-- UAST version 0.1 is part of the bantay v0.1.0 language contract.
+- UAST version 0.2 is part of the bantay v0.1.0 language contract. UAST 0.2 adds the Document UAST
+  (data and markup families) on top of the UAST 0.1 code catalogue; the code node kinds and fields
+  are unchanged.
 - Node kinds and fields are stable within v0.1.0. Additive fields or kinds may be introduced in a
   minor release before 1.0; breaking changes to a core node kind or field bump the minor version
   per the project versioning policy.
