@@ -1,25 +1,28 @@
 # Patterns
 
-Patterns are the core of bantay's code rules. A pattern describes the structure to match, can bind
-captured values to metavariables, can be constrained by `where` conditions, and can rewrite the
-matched code. Patterns appear in the `pattern` body of code rules, as the right-hand side of `<:`
-conditions, as node-pattern field values, and in the `where` conditions of file rules.
+Patterns are the core of bantay's `pattern` rules. A pattern describes the structure to match, can
+bind captured values to metavariables, can be constrained by `where` conditions, and (for code
+rules) can rewrite the matched code. Patterns appear in the `pattern` body of code and document
+rules, as the right-hand side of `<:` conditions, as node-pattern field values, and in the `where`
+conditions of file rules.
 
 The grammar is defined in [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax).
 
 ## Code snippets
 
-A **snippet** is source code in the target language that bantay parses and compares structurally.
-Formatting and trivia do not matter, and equivalent syntax in the supported language matches.
+A **snippet** is source code in a code language (`rust`, `typescript`, `javascript`) that bantay
+parses and compares structurally. Formatting and trivia do not matter, and equivalent syntax in the
+supported language matches. Snippets are valid only in code-family rules; data and markup rules use
+selectors and node patterns instead.
 
 - **Backtick snippets** use `` `...` `` and may span lines. They are parsed in the rule's language
-  and are allowed only when the rule's effective language set has exactly one language.
+  and are allowed only when the rule's effective language set has exactly one code language.
   Inside a snippet, `\``, `\$`, and `\\` escape a backtick, a dollar sign, and a backslash; all other
   backslashes are passed through verbatim.
-- **Language-tagged snippets** use a language identifier immediately followed by a double-quoted
-  string, for example `typescript"console.log($message)"`. They may appear in rules that target
-  several languages. Escapes are `\"`, `\$`, and `\\`; all other backslashes are passed through
-  verbatim. They are single-line.
+- **Language-tagged snippets** use a code language identifier immediately followed by a
+  double-quoted string, for example `typescript"console.log($message)"`. They may appear in rules
+  that target several code languages. Escapes are `\"`, `\$`, and `\\`; all other backslashes are
+  passed through verbatim. They are single-line.
 
 ```bantay
 rule no_eval {
@@ -61,7 +64,8 @@ Metavariables capture parts of the matched structure.
 | `${name}` | Braced named capture, used for clarity next to adjacent text |
 | `$_` | Anonymous capture; matches any value without binding it |
 | `$...` | Spread capture; matches zero or more nodes where a list is accepted |
-| `$program` | Predefined: the file's root `program` UAST node |
+| `$program` | Predefined: the file's root `program` UAST node (code rules only) |
+| `$document` | Predefined: the file's root `document` UAST node (data and markup rules only) |
 | `$filename` | Predefined: the file's repository-relative POSIX path (a path value) |
 
 - Metavariables are scoped to the whole rule. Once bound, a metavariable keeps its value; reusing
@@ -96,10 +100,16 @@ kind(field = pattern, other_field = pattern)
 
 - Omitting a field matches any value for it; `kind()` matches any node of that kind.
 - Node kinds and fields are defined in
-  [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST).
+  [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST). Code rules use the code
+  catalogue; data and markup rules use the Document UAST (`mapping`, `entry`, `sequence`, `scalar`,
+  `alias`, `element`, `attribute`, `text`, `comment`, ...).
 - Field values can be any pattern: literals, metavariables, nested node patterns, snippets, regexes,
-  path patterns, or combinators.
-- `program(...)` matches the root node; `$program` is the same node as a metavariable.
+  path patterns, selectors, schema predicates, or combinators.
+- `program(...)` matches the code root node; `$program` is the same node as a metavariable.
+  `document(...)` matches the document root node; `$document` is the same node as a metavariable.
+- Document rules match their top-level pattern against the document subject (each document root
+  value for data, the `document` node for markup), not against every node. Use `contains`,
+  `within`, selectors, or node fields to reach nested nodes.
 
 ```bantay
 rule no_unwrap {
@@ -126,6 +136,140 @@ rule short_function_names {
   }
 }
 ```
+
+Document UAST node patterns express structural checks over data and markup nodes:
+
+```bantay
+rule data_object_requires_name {
+  level = "warn",
+  description = "Data objects must declare a name field.",
+  languages = [json],
+  pattern mapping(entries = $entries) as $object where {
+    ! $entries <: some { entry(key = scalar(value = "name")) },
+    register_diagnostic(span = $object, message = "Add a name field.")
+  }
+}
+```
+
+```bantay
+rule html_button_requires_type {
+  level = "warn",
+  description = "Buttons need an explicit type.",
+  languages = [html],
+  pattern xp"//button" as $button where {
+    ! $button <: element(attributes = some { attribute(name = "type") }),
+    register_diagnostic(span = $button, message = "Add a type attribute to every button.")
+  }
+}
+```
+
+## Selectors (`jp"..."`, `xp"..."`)
+
+Document-family rules select nodes with selector literals. Both are primary patterns: they can be
+the top-level pattern, a node field value, or the right-hand side of `<:`.
+
+| Selector | Family | Dialect |
+| --- | --- | --- |
+| `jp"..."` | data (`json`, `yaml`, `toml`) | RFC 9535 JSONPath plus key extensions (`~`, `@property`/`@key`, `@path`) |
+| `xp"..."` | markup (`xml`, `html`) | XPath 1.0 subset |
+
+- **Subject.** At top level the selector subject is the document subject: each YAML document root
+  value (or the single root value for JSON/TOML) for data, and the `document` node for markup.
+  Inside `$x <: jp"..."` or `$x <: xp"..."` the subject is `$x`; JSONPath `$` and the XPath context
+  node refer to that subject.
+- **Matches.** A selector matches each selected UAST node in document order; `as $x` binds each
+  selected node in turn. A selector that selects nothing does not match. To report a missing member,
+  bind the parent and negate a relative selector: `! $parent <: jp"$.summary"`.
+- **Spans.** Selector results are UAST nodes with spans, so `register_diagnostic(span = $node, ...)`
+  works. JSONPath `~` returns scalar key nodes whose span covers the property name; XPath attribute
+  results are `attribute` nodes with spans.
+- **Escapes.** Selector literals are single-line and recognize only `\"`; use single-quoted strings
+  inside selector bodies (`jp"$.paths.*[?(@property == 'get')]"`).
+- **JSONPath key extensions.** `~` at the end of a query returns member-name nodes instead of
+  values. Inside filters, `@property` (alias `@key`) is the current member name or array index, and
+  `@path` is the normalized path of the current node. Standard RFC 9535 filters, slices, unions, and
+  functions (`length`, `count`, `match`, `search`, `value`) are supported. Other JSONPath Plus
+  extensions (`^`, type selectors, custom functions/sandboxes) are not part of v0.1.0.
+- **Data view.** Selectors read the resolved data view: YAML anchors/aliases/merge keys are
+  expanded and TOML tables/dotted keys are normalized. Raw UAST node patterns still see aliases,
+  `<<`, duplicate keys, and `$ref` mappings. With `resolve_refs = true`, `$ref` mappings are resolved
+  in the data view (internal JSON Pointer and repo-relative files; see
+  [Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles)).
+- **XPath subset.** Supports child/descendant/parent/ancestor/self/attribute axes, node tests
+  (`*`, element names, `@name`, `text()`, `comment()`, `node()`), predicates, boolean/relational
+  operators, and the functions listed in
+  [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats). XML
+  namespace prefixes resolve against in-scope declarations; HTML uses the HTML5 parsed tree (implied
+  `html`/`head`/`body` elements included, tag/attribute names lowercased).
+
+```bantay
+rule openapi_operation_summary {
+  level = "warn",
+  description = "Every operation needs a summary.",
+  profile = openapi,
+  languages = [json, yaml],
+  pattern jp"$.paths.*[?(@property == 'get' || @property == 'post')]" as $operation where {
+    ! $operation <: jp"$.summary",
+    register_diagnostic(span = $operation, message = "Add a summary to this operation.")
+  }
+}
+```
+
+```bantay
+rule lowercase_path_keys {
+  level = "warn",
+  description = "OpenAPI path keys use lowercase segments.",
+  profile = openapi,
+  languages = [json, yaml],
+  pattern jp"$.paths.*~" as $key where {
+    $key <: scalar(value = $name),
+    $name <: not r"^/[a-z0-9/{}._-]*$",
+    register_diagnostic(span = $key, message = "Use a lowercase path key.")
+  }
+}
+```
+
+```bantay
+rule html_img_requires_alt {
+  level = "warn",
+  description = "Images need alt text.",
+  languages = [html],
+  pattern xp"//img[not(@alt)]" as $img where {
+    register_diagnostic(span = $img, message = "Add an alt attribute to every image.")
+  }
+}
+```
+
+The full selector dialects, YAML multi-document behavior, and parser differences are in
+[Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats).
+
+## Schema validation
+
+`schema(file = p"...", dialect = "...")` is a built-in pattern for data-family rules. It matches a
+data node when the node's data-view value validates against the repository-local JSON Schema file.
+`file` is required and repository-relative; `dialect` is optional (`"2020-12"` or `"draft-07"`) and
+defaults to the schema's `$schema` dialect, else `"2020-12"`. Schema `$ref`s resolve relative to the
+schema file within the repository root; remote schema references are invalid. The predicate reports
+nothing by itself: negate it in a condition and register a diagnostic.
+
+```bantay
+rule openapi_matches_schema {
+  level = "error",
+  description = "Validate OpenAPI documents against the vendored schema.",
+  profile = openapi,
+  languages = [json, yaml],
+  resolve_refs = true,
+  pattern jp"$" as $doc where {
+    ! $doc <: schema(file = p"schemas/openapi-3.1.schema.json"),
+    register_diagnostic(span = $doc, message = "Document does not match the OpenAPI 3.1 schema.")
+  }
+}
+```
+
+To validate whole files automatically and report one diagnostic per schema violation, configure
+`[[schemas]]` entries in `bantay.toml`; see
+[Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles) and
+[Rulebase and configuration](https://github.com/karlrobeck/bantay/wiki/Reference-Rulebase).
 
 ## Combinators and modifiers
 
@@ -237,11 +381,12 @@ values and assignments, not a node pattern.
 - `pattern => replacement` rewrites each matched source span using `replacement`. The replacement is
   a snippet, a metavariable bound to a snippet or text, or a language-tagged snippet.
 - `pattern => .` deletes the matched span.
-- Rewrites are usable anywhere a pattern or condition is valid. In a `where` block the left side
-  must be a metavariable: `$call => `logger.info($message)``.
-- Fixes apply only to code rules. `fix_kind = "safe"` marks a semantic-preserving fix; `fix_kind =
-  "unsafe"` (the default) marks a fix that may change behavior. `fix_kind` is passed to
-  `register_diagnostic`.
+- Rewrites are usable anywhere a pattern or condition is valid inside code-family rules. In a
+  `where` block the left side must be a metavariable: `$call => `logger.info($message)``.
+- Fixes apply only to code-family rules. `fix_kind = "safe"` marks a semantic-preserving fix;
+  `fix_kind = "unsafe"` (the default) marks a fix that may change behavior. `fix_kind` is passed to
+  `register_diagnostic`. Data, markup, file, and layout rules are diagnostics-only: `=>` and
+  `fix_kind` are validation errors there.
 - In a rule targeting several languages, use a language-tagged replacement scoped to the matching
   language arm. A rewrite whose language tag does not match the current file does not apply.
 

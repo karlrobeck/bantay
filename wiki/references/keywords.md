@@ -14,7 +14,7 @@ elsewhere but have special meaning in specific positions; avoid using them as ru
 | Keyword | Category | Form | Meaning |
 | --- | --- | --- | --- |
 | `rule` | Declaration | `rule <id> { ... }` | Starts the single rule declaration in a `.bantay` file |
-| `pattern` | Rule body | `pattern <pattern>` | Declares a code rule body |
+| `pattern` | Rule body | `pattern <pattern>` | Declares a pattern rule body (code, data, or markup family) |
 | `files` | Rule body | `files p"..." where { ... }` | Declares a per-file repository convention rule |
 | `layout` | Rule body | `layout { ... }` | Declares repository-level existence requirements |
 | `require` | Layout item | `require p"..." (message = "...")?` | Requires at least one repository entry matching the path pattern |
@@ -34,7 +34,7 @@ elsewhere but have special meaning in specific positions; avoid using them as ru
 | `if` | Conditional | `if (condition) <pattern> else <pattern>`, `if (condition) { ... }` | Conditional pattern selection or conditional conditions |
 | `else` | Conditional | Follows the `if` branch | Introduces the alternative branch |
 | `bubble` | Scope | `bubble { ... }`, `bubble($x, ...) { ... }` | Starts a fresh metavariable scope, optionally inheriting listed metavariables |
-| `sequential` | Top-level pattern | `sequential { p1, p2, ... }` | Applies patterns to the file in order; valid only as the top-level pattern of a code rule |
+| `sequential` | Top-level pattern | `sequential { p1, p2, ... }` | Applies patterns to the file in order; valid only as the top-level pattern |
 | `range` | Pattern | `range(start_line = ..., end_line = ..., start_column = ..., end_column = ...)` | Matches nodes intersecting a 1-based line/column range |
 | `limit` | Postfix modifier | `<pattern> limit <int>` | Caps matches of the preceding pattern to the first N matches per file |
 | `program` | Root pattern | `program(...)` | Matches the file's root UAST node; same node as `$program` |
@@ -52,24 +52,31 @@ elsewhere in the grammar.
 | `title` | Rule metadata | Human-readable rule title |
 | `description` | Rule metadata | Rule explanation; default message for layout requirements |
 | `level` | Rule metadata | Rule default level (`"error"`, `"warn"`, `"info"`, `"hint"`, `"off"`) |
-| `languages` | Rule metadata | Target languages of a code rule |
+| `languages` | Rule metadata | Target languages of a pattern rule (all effective languages must be one family) |
 | `tags` | Rule metadata | Labels for organizing rules |
 | `span` | `register_diagnostic` argument | UAST node targeted by a code-rule diagnostic |
 | `path` | `register_diagnostic` argument | Repository path targeted by a file-rule diagnostic |
 | `message` | `register_diagnostic` argument; `require` item | Diagnostic text for the finding or requirement |
 | `severity` | `register_diagnostic` argument | Per-diagnostic override: `"hint"`, `"info"`, `"warn"`, `"error"` |
-| `fix_kind` | `register_diagnostic` argument | Fix safety: `"safe"` or `"unsafe"` (code rules only) |
+| `fix_kind` | `register_diagnostic` argument | Fix safety: `"safe"` or `"unsafe"` (code-family rules only) |
 | `start_line`, `end_line` | `range` arguments | 1-based inclusive line bounds |
 | `start_column`, `end_column` | `range` arguments | 1-based inclusive column bounds |
 | `register_diagnostic` | Built-in call | Reports a diagnostic from a `where` block |
-| `rust`, `typescript`, `javascript` | Language IDs | Supported target language identifiers in `languages`, language-tagged snippets, and path conventions |
+| `schema` | Built-in pattern | JSON Schema predicate `schema(file = p"...", dialect = ...)` in data-family rules |
+| `file` | `schema` argument | Repository-relative JSON Schema file path (path pattern) |
+| `dialect` | `schema` argument | JSON Schema dialect: `"2020-12"` or `"draft-07"` |
+| `profile` | Rule metadata | Profile ID: `openapi`, `json_schema`, `compose`, or `kubernetes` (data-family rules only) |
+| `resolve_refs` | Rule metadata | Boolean; resolves `$ref` mappings in the selector data view (data-family rules only; default `false`) |
+| `rust`, `typescript`, `javascript` | Code language IDs | Code language identifiers in `languages`, language-tagged snippets, and path conventions |
+| `json`, `yaml`, `toml`, `xml`, `html` | Document language IDs | Data and markup language identifiers in `languages` metadata and `bantay.toml` |
+| `openapi`, `json_schema`, `compose`, `kubernetes` | Profile IDs | Values accepted by `profile` metadata |
 
 Enum values are strings, not keywords: `"error"`, `"warn"`, `"info"`, `"hint"`, `"off"`, `"safe"`,
-`"unsafe"`.
+`"unsafe"`, `"2020-12"`, `"draft-07"`.
 
-Predefined metavariables are not keywords: `$program` (root node) and `$filename` (current
-repository-relative path). `$bantay_*` metavariable names are reserved. UAST node kinds and field
-names are ordinary identifiers documented in
+Predefined metavariables are not keywords: `$program` (code root node), `$document` (document root
+node), and `$filename` (current repository-relative path). `$bantay_*` metavariable names are
+reserved. UAST node kinds and field names are ordinary identifiers documented in
 [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST); they are not keywords and do not
 collide with the reserved words above.
 
@@ -108,6 +115,11 @@ lets future versions add syntax without breaking existing rule files.
 | `rename` | File rename fixes |
 | `delete` | File deletion fixes |
 | `undefined` | Unbound-value checks |
+| `css` | CSS selector literals for HTML |
+| `xsd` | XSD/XML schema validation |
+| `yamlpath` | YAMLPath selectors |
+| `jsonc` | JSON with comments language ID |
+| `swagger` | Swagger 2.0 profile |
 
 ## Identifier rules
 
