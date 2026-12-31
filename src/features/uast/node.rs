@@ -346,6 +346,10 @@ impl Node {
 }
 
 /// Builder that validates field names and shapes against the UAST catalogue.
+///
+/// Validation also enforces documented kind constraints, language-family rules for `attribute`
+/// nodes, `unknown` native-kind agreement, root `language` fields, and child language
+/// inheritance. Broader kind-to-language-family membership is a lowering responsibility.
 pub struct NodeBuilder {
     kind: Kind,
     span: Span,
@@ -358,32 +362,10 @@ pub struct NodeBuilder {
 impl NodeBuilder {
     /// Sets the optional source parser node kind metadata.
     ///
-    /// For `unknown` nodes the matchable `native_kind` field is populated from the envelope value
-    /// when it has not been set separately.
+    /// For `unknown` nodes an omitted matchable `native_kind` field is populated from this value
+    /// during [`NodeBuilder::build`]; a field set separately must match this value.
     pub fn native_kind(mut self, native_kind: impl Into<String>) -> Self {
-        let native_kind = native_kind.into();
-        if self.kind == Kind::Unknown && self.error.is_none() {
-            if let Some((index, _)) = Catalogue::field_with_index(Kind::Unknown, "native_kind") {
-                match &self.values[index] {
-                    None => {
-                        self.values[index] = Some(FieldValue::String(native_kind.clone()));
-                    }
-                    Some(FieldValue::String(existing)) if *existing == native_kind => {}
-                    Some(existing) => {
-                        let field = match existing {
-                            FieldValue::String(text) => text.clone(),
-                            _ => String::new(),
-                        };
-                        self.error = Some(BuildError::NativeKindMismatch {
-                            kind: Kind::Unknown,
-                            envelope: Some(native_kind.clone()),
-                            field,
-                        });
-                    }
-                }
-            }
-        }
-        self.native_kind = Some(native_kind);
+        self.native_kind = Some(native_kind.into());
         self
     }
 
@@ -434,9 +416,31 @@ impl NodeBuilder {
     }
 
     /// Finishes the node, filling omitted nullable fields with `null`.
-    pub fn build(self) -> Result<Node, BuildError> {
+    pub fn build(mut self) -> Result<Node, BuildError> {
         if let Some(error) = self.error {
             return Err(error);
+        }
+        if self.kind == Kind::Unknown {
+            if let Some((index, _)) = Catalogue::field_with_index(Kind::Unknown, "native_kind") {
+                let existing = match &self.values[index] {
+                    Some(FieldValue::String(text)) => Some(text.clone()),
+                    _ => None,
+                };
+                let missing = self.values[index].is_none();
+                match (missing, existing.as_deref(), self.native_kind.as_deref()) {
+                    (true, _, Some(envelope)) => {
+                        self.values[index] = Some(FieldValue::String(envelope.to_owned()));
+                    }
+                    (false, Some(field), Some(envelope)) if field != envelope => {
+                        return Err(BuildError::NativeKindMismatch {
+                            kind: Kind::Unknown,
+                            envelope: envelope.to_owned(),
+                            field: field.to_owned(),
+                        });
+                    }
+                    _ => {}
+                }
+            }
         }
         let infos = Catalogue::fields(self.kind);
         let mut fields = Vec::with_capacity(infos.len());
@@ -493,19 +497,6 @@ fn kind_matches(constraint: KindConstraint, kind: Kind) -> bool {
 }
 
 fn validate_node(node: &Node) -> Result<(), BuildError> {
-    if node.kind == Kind::Unknown {
-        let field = node.string("native_kind").unwrap_or_default().to_owned();
-        match &node.native_kind {
-            Some(envelope) if *envelope == field => {}
-            envelope => {
-                return Err(BuildError::NativeKindMismatch {
-                    kind: Kind::Unknown,
-                    envelope: envelope.clone(),
-                    field,
-                });
-            }
-        }
-    }
     if matches!(node.kind, Kind::Program | Kind::Document) {
         let field = node.string("language").unwrap_or_default().to_owned();
         if field != node.language.as_str() {

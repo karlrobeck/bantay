@@ -29,10 +29,10 @@ pub enum BuildError {
         field: &'static str,
         language: LanguageId,
     },
-    /// `unknown` envelope `native_kind` and its matchable field disagree or are missing.
+    /// `unknown` envelope `native_kind` and its matchable field disagree.
     NativeKindMismatch {
         kind: Kind,
-        envelope: Option<String>,
+        envelope: String,
         field: String,
     },
     /// The root `language` field disagrees with the envelope language.
@@ -97,7 +97,7 @@ impl fmt::Display for BuildError {
             } => {
                 write!(
                     f,
-                    "envelope native_kind and `native_kind` field disagree on `{}` node: envelope {envelope:?}, field {field:?}",
+                    "envelope native_kind `{envelope}` disagrees with field `native_kind` `{field}` on `{}` node",
                     kind.as_str()
                 )
             }

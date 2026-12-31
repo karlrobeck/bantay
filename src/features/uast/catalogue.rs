@@ -7,8 +7,9 @@
 //!
 //! `attribute` is shared by code (attributes/decorators) and markup (element attributes) with
 //! different documented fields. For pattern validation and field lookup, `Kind::Attribute`
-//! exposes the union of both field sets; [`crate::features::uast::node::NodeBuilder`] enforces the
-//! per-language-family required and forbidden fields when constructing an `attribute` node.
+//! exposes the union of both field sets; the registry metadata keeps family-exclusive fields
+//! nullable because requiredness depends on the language family. [`crate::features::uast::node::NodeBuilder`]
+//! owns the family-aware required/forbidden field rules when constructing an `attribute` node.
 
 use std::fmt;
 

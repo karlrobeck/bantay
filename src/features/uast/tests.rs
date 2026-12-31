@@ -674,6 +674,11 @@ fn matchable_fields_cover_every_documented_field_and_exclude_envelope_native_kin
         for info in documented {
             assert_eq!(Catalogue::field(kind, info.name()), Some(info));
             assert_eq!(Catalogue::matchable_field(kind, info.name()), Some(info));
+            assert!(
+                Catalogue::is_known_field_name(info.name()),
+                "known-field lookup misses {}",
+                info.name()
+            );
         }
         let has_native_kind = documented.iter().any(|info| info.name() == "native_kind");
         assert_eq!(
@@ -701,6 +706,8 @@ fn contextual_field_names_resolve_including_keyword_spellings() {
     assert!(!Catalogue::is_known_field_name("bogus"));
     assert!(!Catalogue::is_known_field_name(""));
     assert!(Catalogue::field(Kind::Identifier, "pattern").is_none());
+    assert!(!Catalogue::is_known_field_name("Pattern"));
+    assert!(!Catalogue::is_known_field_name("Language"));
 }
 
 #[test]
@@ -827,6 +834,7 @@ fn builds_the_documented_unknown_example() {
     let unknown_span = span(0, 1, 1, 22, 1, 23);
     let unknown = Node::builder(Kind::Unknown, unknown_span, LanguageId::Rust)
         .native_kind("macro_definition")
+        .field("native_kind", "macro_definition")
         .field("text", "macro_rules! m { ... }")
         .field("children", Vec::new())
         .build()
@@ -1093,6 +1101,27 @@ fn builder_reports_unknown_field() {
 }
 
 #[test]
+fn builder_rejects_envelope_native_kind_as_a_core_field() {
+    for kind in [Kind::Identifier, Kind::CallExpression] {
+        let error = Node::builder(kind, zero_span(), LanguageId::Rust)
+            .field("native_kind", "raw")
+            .build()
+            .expect_err("core nodes do not expose native_kind as a field");
+        assert_eq!(
+            error,
+            BuildError::UnknownField {
+                kind,
+                field: "native_kind".to_owned(),
+            }
+        );
+        assert_eq!(
+            error.to_string(),
+            format!("unknown field `native_kind` on `{}` node", kind.as_str())
+        );
+    }
+}
+
+#[test]
 fn builder_reports_duplicate_field() {
     let error = Node::builder(Kind::Identifier, zero_span(), LanguageId::Rust)
         .field("name", "a")
@@ -1283,6 +1312,12 @@ fn catalogue_exposes_documented_kind_constraints() {
     assert_eq!(callee.kind_constraint(), KindConstraint::Any);
     let body = Catalogue::field(Kind::FunctionDefinition, "body").expect("body");
     assert_eq!(body.kind_constraint(), KindConstraint::Any);
+
+    // The registry exposes attribute as a nullable family union; the builder owns family rules.
+    let syntax = Catalogue::field(Kind::Attribute, "syntax").expect("syntax");
+    let local_name = Catalogue::field(Kind::Attribute, "local_name").expect("local_name");
+    assert!(syntax.nullable());
+    assert!(local_name.nullable());
 }
 
 #[test]
@@ -1353,6 +1388,57 @@ fn builder_rejects_child_nodes_outside_the_documented_kind_constraint() {
             field: "properties",
             expected: *Catalogue::field(Kind::ObjectPattern, "properties")
                 .expect("properties field"),
+        }
+    );
+}
+
+#[test]
+fn builder_list_kind_constraints_require_every_element_to_match() {
+    let mixed_comments = Node::builder(Kind::Program, zero_span(), LanguageId::Rust)
+        .field("path", "src/main.rs")
+        .field("language", "rust")
+        .field("body", Vec::new())
+        .field(
+            "comments",
+            vec![
+                comment_in(LanguageId::Rust, "line", "// ok"),
+                identifier("bad"),
+            ],
+        )
+        .build()
+        .expect_err("all elements of a list constraint must match");
+    assert_eq!(
+        mixed_comments,
+        BuildError::WrongShape {
+            kind: Kind::Program,
+            field: "comments",
+            expected: *Catalogue::field(Kind::Program, "comments").expect("comments field"),
+        }
+    );
+
+    let valid_attribute = Node::builder(Kind::Attribute, zero_span(), LanguageId::Xml)
+        .field("name", "a")
+        .field("local_name", "a")
+        .build()
+        .expect("markup attribute");
+    let mixed_attributes = Node::builder(Kind::Element, zero_span(), LanguageId::Xml)
+        .field("name", "service")
+        .field("local_name", "service")
+        .field(
+            "attributes",
+            vec![valid_attribute, identifier_in(LanguageId::Xml, "bad")],
+        )
+        .field("children", Vec::new())
+        .field("implied", false)
+        .field("void", false)
+        .build()
+        .expect_err("all attribute elements must be attribute nodes");
+    assert_eq!(
+        mixed_attributes,
+        BuildError::WrongShape {
+            kind: Kind::Element,
+            field: "attributes",
+            expected: *Catalogue::field(Kind::Element, "attributes").expect("attributes field"),
         }
     );
 
@@ -1470,6 +1556,24 @@ fn builder_shape_matrix_rejects_wrong_string_list_shapes() {
             expected: *string_list_field,
         }
     );
+    for primitives in [
+        vec![Primitive::Null],
+        vec![Primitive::String("ok".to_owned()), Primitive::Boolean(true)],
+    ] {
+        let error = Node::builder(Kind::ExportStatement, zero_span(), LanguageId::Rust)
+            .field("specifiers", FieldValue::Primitives(primitives))
+            .field("default", false)
+            .build()
+            .expect_err("non-string primitive in string list");
+        assert_eq!(
+            error,
+            BuildError::WrongShape {
+                kind: Kind::ExportStatement,
+                field: "specifiers",
+                expected: *string_list_field,
+            }
+        );
+    }
 }
 
 #[test]
@@ -1567,46 +1671,105 @@ fn zero_field_kinds_build_and_partial_nodes_report_the_first_missing_field() {
 
 #[test]
 fn unknown_native_kind_field_and_envelope_must_agree() {
-    let missing_envelope = Node::builder(Kind::Unknown, zero_span(), LanguageId::Rust)
+    // Field only: envelope metadata remains optional.
+    let field_only = Node::builder(Kind::Unknown, zero_span(), LanguageId::Rust)
         .field("native_kind", "raw")
         .field("text", "x")
         .field("children", Vec::new())
         .build()
-        .expect_err("missing envelope native_kind");
-    assert_eq!(
-        missing_envelope,
-        BuildError::NativeKindMismatch {
-            kind: Kind::Unknown,
-            envelope: None,
-            field: "raw".to_owned(),
-        }
-    );
+        .expect("field-only unknown");
+    assert_eq!(field_only.native_kind(), None);
+    assert_eq!(field_only.string("native_kind"), Some("raw"));
 
-    let mismatch = Node::builder(Kind::Unknown, zero_span(), LanguageId::Rust)
-        .field("native_kind", "raw")
-        .field("text", "x")
+    // Envelope first then explicit matching field (documented example order).
+    let envelope_first = Node::builder(Kind::Unknown, zero_span(), LanguageId::Rust)
+        .native_kind("macro_definition")
+        .field("native_kind", "macro_definition")
+        .field("text", "macro_rules! m { ... }")
         .field("children", Vec::new())
-        .native_kind("other")
         .build()
-        .expect_err("mismatched envelope native_kind");
+        .expect("envelope-first unknown");
+    assert_eq!(envelope_first.native_kind(), Some("macro_definition"));
     assert_eq!(
-        mismatch,
-        BuildError::NativeKindMismatch {
-            kind: Kind::Unknown,
-            envelope: Some("other".to_owned()),
-            field: "raw".to_owned(),
-        }
+        envelope_first.string("native_kind"),
+        Some("macro_definition")
     );
-    assert!(mismatch.to_string().contains("native_kind"));
 
+    // Envelope only auto-fills the matchable field at build time.
     let auto_filled = Node::builder(Kind::Unknown, zero_span(), LanguageId::Rust)
         .native_kind("macro_definition")
         .field("text", "macro_rules! m { ... }")
         .field("children", Vec::new())
         .build()
         .expect("auto-filled native_kind field");
-    assert_eq!(auto_filled.string("native_kind"), Some("macro_definition"));
     assert_eq!(auto_filled.native_kind(), Some("macro_definition"));
+    assert_eq!(auto_filled.string("native_kind"), Some("macro_definition"));
+
+    // Repeated envelope calls use the final value.
+    let repeated = Node::builder(Kind::Unknown, zero_span(), LanguageId::Rust)
+        .native_kind("first")
+        .native_kind("second")
+        .field("text", "x")
+        .field("children", Vec::new())
+        .build()
+        .expect("repeated envelope calls");
+    assert_eq!(repeated.native_kind(), Some("second"));
+    assert_eq!(repeated.string("native_kind"), Some("second"));
+
+    // Field first then explicit matching envelope.
+    let field_first = Node::builder(Kind::Unknown, zero_span(), LanguageId::Rust)
+        .field("native_kind", "raw")
+        .field("text", "x")
+        .field("children", Vec::new())
+        .native_kind("raw")
+        .build()
+        .expect("field-first unknown");
+    assert_eq!(field_first.native_kind(), Some("raw"));
+    assert_eq!(field_first.string("native_kind"), Some("raw"));
+
+    let expected_mismatch = BuildError::NativeKindMismatch {
+        kind: Kind::Unknown,
+        envelope: "envelope".to_owned(),
+        field: "field".to_owned(),
+    };
+    let envelope_first_mismatch = Node::builder(Kind::Unknown, zero_span(), LanguageId::Rust)
+        .native_kind("envelope")
+        .field("native_kind", "field")
+        .field("text", "x")
+        .field("children", Vec::new())
+        .build()
+        .expect_err("envelope-first mismatch");
+    assert_eq!(envelope_first_mismatch, expected_mismatch);
+    assert_eq!(
+        envelope_first_mismatch.to_string(),
+        "envelope native_kind `envelope` disagrees with field `native_kind` `field` on `unknown` node"
+    );
+
+    let field_first_mismatch = Node::builder(Kind::Unknown, zero_span(), LanguageId::Rust)
+        .field("native_kind", "field")
+        .field("text", "x")
+        .field("children", Vec::new())
+        .native_kind("envelope")
+        .build()
+        .expect_err("field-first mismatch");
+    assert_eq!(field_first_mismatch, expected_mismatch);
+    assert_eq!(
+        field_first_mismatch.to_string(),
+        "envelope native_kind `envelope` disagrees with field `native_kind` `field` on `unknown` node"
+    );
+
+    let neither = Node::builder(Kind::Unknown, zero_span(), LanguageId::Rust)
+        .field("text", "x")
+        .field("children", Vec::new())
+        .build()
+        .expect_err("neither envelope nor field native_kind");
+    assert_eq!(
+        neither,
+        BuildError::MissingField {
+            kind: Kind::Unknown,
+            field: "native_kind",
+        }
+    );
 }
 
 #[test]
@@ -1626,7 +1789,10 @@ fn root_language_fields_and_child_languages_must_match_the_envelope() {
             field: "typescript".to_owned(),
         }
     );
-    assert!(root.to_string().contains("language"));
+    assert_eq!(
+        root.to_string(),
+        "`language` field \"typescript\" disagrees with envelope language `rust` on `program` node"
+    );
 
     let document = Node::builder(Kind::Document, zero_span(), LanguageId::Json)
         .field("path", "config/app.json")
@@ -1661,6 +1827,21 @@ fn root_language_fields_and_child_languages_must_match_the_envelope() {
         child.to_string(),
         "child node language `rust` does not match parent language `typescript`"
     );
+
+    let list_child = Node::builder(Kind::Program, zero_span(), LanguageId::Rust)
+        .field("path", "src/main.rs")
+        .field("language", "rust")
+        .field("body", vec![identifier_in(LanguageId::TypeScript, "bad")])
+        .field("comments", Vec::new())
+        .build()
+        .expect_err("node-list child language mismatch");
+    assert_eq!(
+        list_child,
+        BuildError::ChildLanguageMismatch {
+            expected: LanguageId::Rust,
+            found: LanguageId::TypeScript,
+        }
+    );
 }
 
 #[test]
@@ -1675,6 +1856,10 @@ fn attribute_fields_are_validated_per_language_family() {
             kind: Kind::Attribute,
             field: "syntax",
         }
+    );
+    assert_eq!(
+        missing_syntax.to_string(),
+        "missing required field `syntax` on `attribute` node"
     );
 
     let code_forbidden = [
@@ -1700,8 +1885,15 @@ fn attribute_fields_are_validated_per_language_family() {
                 language: LanguageId::TypeScript,
             }
         );
+        assert_eq!(
+            error.to_string(),
+            format!("field `{field}` is not valid on `attribute` node for `typescript` language")
+        );
     }
+}
 
+#[test]
+fn markup_and_data_attribute_family_rules_are_enforced() {
     let missing_local_name = Node::builder(Kind::Attribute, zero_span(), LanguageId::Xml)
         .field("name", "href")
         .build()
@@ -1712,6 +1904,10 @@ fn attribute_fields_are_validated_per_language_family() {
             kind: Kind::Attribute,
             field: "local_name",
         }
+    );
+    assert_eq!(
+        missing_local_name.to_string(),
+        "missing required field `local_name` on `attribute` node"
     );
 
     for field in ["arguments", "syntax"] {
@@ -1729,6 +1925,10 @@ fn attribute_fields_are_validated_per_language_family() {
                 language: LanguageId::Html,
             }
         );
+        assert_eq!(
+            error.to_string(),
+            format!("field `{field}` is not valid on `attribute` node for `html` language")
+        );
     }
 
     for language in [LanguageId::Json, LanguageId::Yaml, LanguageId::Toml] {
@@ -1743,6 +1943,10 @@ fn attribute_fields_are_validated_per_language_family() {
                 kind: Kind::Attribute,
                 language,
             }
+        );
+        assert_eq!(
+            error.to_string(),
+            format!("`attribute` node is not valid for `{language}` language")
         );
     }
 
