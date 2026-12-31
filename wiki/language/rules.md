@@ -131,6 +131,39 @@ replacement, a metavariable bound to a snippet/text, or `.` (delete). A language
 whose tag does not match the current file language does not apply, so prefer per-language arms for
 rules with fixes.
 
+### Import and dependency limitations
+
+v0.1.0 code rules are **per-file**. They can match raw `import_statement.source` text (and
+`export_statement.source` for TypeScript/JavaScript re-exports), but they cannot resolve imports to
+repository files, apply package aliases or Rust module paths, or analyze a cross-file dependency
+graph. `multifile` remains reserved for future cross-file patterns, and `files` and `layout` rules
+inspect paths only.
+
+A shared/feature boundary can be approximated by matching raw specifier text:
+
+```bantay
+rule shared_no_feature_imports {
+  level = "warn",
+  description = "Shared code must not import feature code.",
+  languages = [typescript, javascript],
+  pattern import_statement(source = $source) as $import where {
+    $filename <: p"src/shared/**",
+    $source <: r".*features/.*",
+    register_diagnostic(span = $import, message = "Shared code must not import feature code.")
+  }
+}
+```
+
+This is a syntactic text match, not dependency analysis: relative imports (`../features/...`) and
+aliases are not resolved against the importing file, `tsconfig.json` paths and package exports are
+not read, external packages containing the matched text can produce false positives, Rust `use`
+paths (`crate::`, `super::`, `self::`) are not resolved, and transitive imports, cycles, and layers
+cannot be checked. TypeScript/JavaScript dynamic `import()` and CommonJS `require()` remain
+`call_expression` gaps, and TypeScript/JavaScript `export ... from` uses `export_statement.source`
+rather than `import_statement` (see [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST)
+and [Supported languages](https://github.com/karlrobeck/bantay/wiki/Reference-Languages)). Use the
+workaround only as a rough guard until dependency rules are supported.
+
 ### Document rules (data and markup)
 
 Document rules match the Document UAST using selector literals (`jp"..."` for data, `xp"..."` for

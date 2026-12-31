@@ -111,6 +111,9 @@ kind(field = pattern, other_field = pattern)
 - Document rules match their top-level pattern against the document subject (each document root
   value for data, the `document` node for markup), not against every node. Use `contains`,
   `within`, selectors, or node fields to reach nested nodes.
+- Import nodes expose raw `import_statement.source` text (`export_statement.source` for
+  TypeScript/JavaScript re-exports); v0.1.0 does not resolve imports or build a dependency graph.
+  See [import and dependency limitations](https://github.com/karlrobeck/bantay/wiki/Language-Rules#import-and-dependency-limitations).
 
 ```bantay
 rule no_unwrap {
