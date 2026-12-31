@@ -7,9 +7,14 @@ engine are under development in v0.1.0; this page defines the configuration cont
 
 ## Root
 
-The **repository root** is the directory containing `bantay.toml`. All configuration paths and all
-path patterns are resolved relative to that directory. When no `bantay.toml` exists, the root is the
-Git worktree root, or the current working directory outside a Git repository, and defaults apply.
+The **repository root** is the directory containing the discovered `bantay.toml`. All configuration
+paths and all path patterns are resolved relative to that directory. `bantay lint` and `bantay test`
+locate the root and `bantay.toml` by walking upward from the current working directory through
+ancestor directories to the Git worktree root, checking only the current working directory outside a
+Git worktree; the first `bantay.toml` found is the configuration file. When no `bantay.toml` is
+found, the root is the Git worktree root, or the current working directory outside a Git
+repository, and defaults apply. See
+[CLI](https://github.com/karlrobeck/bantay/wiki/Reference-CLI#configuration-discovery-and-repository-root).
 
 ## Schema
 

@@ -13,8 +13,10 @@ Typical conventions:
 
 ## Repository root and path model
 
-- The **repository root** is the directory containing `bantay.toml`. When no configuration file is
-  present, it is the Git worktree root, or the current working directory outside a Git repository.
+- The **repository root** is the directory containing the discovered `bantay.toml`; when no
+  configuration file is discovered, it is the Git worktree root, or the current working directory
+  outside a Git repository. Discovery is defined in
+  [CLI](https://github.com/karlrobeck/bantay/wiki/Reference-CLI#configuration-discovery-and-repository-root).
 - Paths are repository-relative, use `/` as the separator, and never have a leading `./` or `/`.
   Directories are named without a trailing `/`.
 - Matching is **case-sensitive** on the repository path text, including on case-insensitive
@@ -61,8 +63,13 @@ Rules for path patterns:
   component must be identical.
 - If a capture name is already bound in the enclosing `where` scope (for example from an earlier
   condition), the occurrence in a nested path pattern must equal the bound value.
-- Alternation `{a,b}` is for literal alternatives; it does not contain globs or captures. Capture
-  braces contain only an identifier.
+- Alternation `{a,b}` is for literal alternatives; it does not contain globs or captures, and an
+  alternative cannot be `.` or `..`. Capture braces contain only an identifier.
+- Matching is deterministic: segments and atoms match left to right, and `*`, `**`, alternations,
+  and captures are greedy with backtracking (a longer capture is tried first; a repeated capture's
+  backreference can force a shorter earlier capture).
+- `**` is recursive only as a complete segment. Elsewhere each `*` is an ordinary segment wildcard,
+  so `a**b` matches like `a*b`. Unescaped `[` and `]` are literal characters.
 - Escapes inside `p"..."`: `\"`, `\\`, `\*`, `\?`, `\{`, `\}`, `\[`, `\]`. Any other backslash is a
   lexical error.
 - `**` matches zero or more segments: `src/**` matches `src` itself and everything beneath it, and

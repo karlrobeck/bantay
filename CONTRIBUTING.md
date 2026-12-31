@@ -58,8 +58,9 @@ For example, `wiki/language/testing.md` publishes as `Language-Testing.md`,
   `wiki/language/rules.md`, `wiki/language/testing.md`, `wiki/language/dependencies.md`,
   `wiki/language/file-conventions.md`, `wiki/language/document-formats.md`,
   `wiki/language/profiles.md`, `wiki/references/languages.md`, `wiki/references/rulebase.md`, and
-  `wiki/references/uast.md` whenever the language changes. Update `wiki/_Sidebar.md` whenever a page
-  is added or removed. Keep `wiki/External-References.md` current when adding external sources, and
+  `wiki/references/uast.md` whenever the language changes, and keep `wiki/references/cli.md` in
+  sync with the CLI contract it documents. Update `wiki/_Sidebar.md` whenever a page is added or
+  removed. Keep `wiki/External-References.md` current when adding external sources, and
   update the guides/examples (including `wiki/examples/testing.md` and
   `wiki/examples/dependencies.md`) when their snippets describe the changed contract.
 

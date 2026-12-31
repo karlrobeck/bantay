@@ -323,14 +323,18 @@ rule shared_no_feature_imports {
 
 ## Diagnostics and fixes
 
-A diagnostic contains:
+A rule diagnostic contains:
 
 - the rule ID and effective severity,
 - the message from `register_diagnostic`, the layout `require` item, or a dependency `forbid`
   clause,
 - a target: a source span for code, data, markup, and dependency rules, or a repository path for file
-  rules and concrete layout requirements. Resolution diagnostics are engine-scoped errors at import
-  statement spans.
+  rules and concrete layout requirements.
+
+Engine diagnostics have no owning rule ID: parse diagnostics, dependency and `$ref` resolution
+diagnostics (at import, export, or `$ref` spans), and `[[schemas]]` mapping violations. Their
+severity, message, and target follow the engine rules documented on the relevant pages; see
+[CLI](https://github.com/karlrobeck/bantay/wiki/Reference-CLI#output) for rendering and ordering.
 
 `register_diagnostic` signatures:
 

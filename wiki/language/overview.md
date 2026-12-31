@@ -196,7 +196,7 @@ assertions are specified in
 | Data view | The resolved view that selectors traverse: YAML anchors/merge keys expanded, TOML normalized, `$ref` resolved only when `resolve_refs = true`; results are UAST nodes with spans (raw-backed nodes where present, synthesized TOML normalization nodes otherwise) |
 | Profile | A detected document kind (`openapi`, `json_schema`, `compose`, `kubernetes`) used to gate data rules |
 | Schema predicate | The built-in `schema(file = p"...", dialect = ...)` pattern for data nodes |
-| Diagnostic | A reported finding with a rule ID, message, severity, and a span or path (resolution diagnostics are engine-scoped errors at import/export spans) |
+| Diagnostic | A reported finding with a message, severity, and a span or path; rule diagnostics also carry a rule ID, while parse, resolution, and `[[schemas]]` mapping diagnostics are engine-scoped and have no rule ID |
 | Fix | A `=>` rewrite attached to a code-family `pattern` rule diagnostic, marked `safe` or `unsafe` |
 | Test file | A `*.test.bantay` file containing one contextual `test <rule_id> { ... }` declaration and fixtures/assertions; parsed only by `bantay test` |
 | Test case | A named `valid`, `invalid`, or `parameterized` case in a test file |
