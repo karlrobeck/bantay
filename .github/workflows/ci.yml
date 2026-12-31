@@ -89,4 +89,4 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           echo "$NEEDS"
-          echo "$NEEDS" | jq -e 'all(.[]; .value.result == "success")'
+          echo "$NEEDS" | jq -e 'all(.[]; .result == "success")'
