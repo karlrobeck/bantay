@@ -5,6 +5,8 @@ lower them to the shared [UAST](https://github.com/karlrobeck/bantay/wiki/Refere
 document rules operate on the document UAST and selectors described in
 [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats).
 
+## Languages and extensions
+
 | Language ID | Family | File extensions | Mapping |
 | --- | --- | --- | --- |
 | `rust` | code | `.rs` | This page |
@@ -30,8 +32,11 @@ Code language selection:
 - File extension detection is case-sensitive: `.tsx` is TypeScript with JSX, `.ts` is TypeScript
   without JSX.
 - The configured `languages` list (default: all eight languages) determines which files are parsed
-  for pattern rules. A rule's `languages` metadata intersects with the configured list. `files` and
-  `layout` rules are not affected by `languages`.
+  for pattern rules and which importer files dependency rules analyze. A rule's `languages` metadata
+  intersects with the configured list. `files` and `layout` rules are not affected by `languages`.
+- In `*.test.bantay` fixtures, each target file's language is inferred from its logical path
+  extension using the table above (case-sensitive); inline `source` cases may use explicit
+  `language`. See [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing).
 - Code rules and document rules are anchored differently: a code rule's top-level pattern is tested at
   every UAST node of the file, while a document rule's top-level pattern is matched against each
   document subject (see [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax)).
@@ -60,9 +65,9 @@ syntax minus type-only syntax; cells calling out differences are explicit.
 | `mod` / `namespace` | `mod name { ... }` | `namespace Name { ... }` | — | `module_definition` | `name`, `body` (`null` for external Rust modules), `visibility` |
 | `let` / `const` / `var` / `static` | `let x: T = v;`, `let mut x`, `const X`, `static Y` | `let x: T = v;`, `const X = v;`, `var y = v;`, `using x = v;`, `await using x = v;` | Same as TS without types | `variable_declaration` | `pattern`, `type`, `value`, `kind` (`let`/`const`/`var`/`static`), `mutable`, `attributes`, `visibility`; TS/JS `using`/`await using` declarations are a coverage gap (`unknown`) |
 | Struct/class field | `field: T` | `field: T = v`, `private readonly field: T` | `field = v` | `field_definition` | `name`, `type`, `value`, `attributes`, `visibility`; TS `readonly`/`static`/`abstract` are dropped |
-| `use` / `import` | `use path::{a, b as c, *};` | `import x from "m"`, `import { a as b } from "m"`, `import * as ns from "m"`, `import type { T } from "m"` | Same, no `import type` | `import_statement` | `source` string, `specifiers` list of `import_specifier`, `type_only`; `require()` stays `call_expression` |
-| Import specifier | `a`, `b as c`, `*`, `self` | default/named/namespace binding | Same | `import_specifier` | `name`, `alias` (`null` when unaliased) |
-| `export` / visibility | `pub`, `pub(crate)`, `pub(super)` on items | `export ...`, `export default ...`, `export { a } from "m"` | Same | `export_statement` or `visibility` field | TS/JS exports use `export_statement` (`declaration`, `specifiers`, `source`, `default`); Rust visibility populates `visibility` (`"pub"`, `"pub(crate)"`, `"pub(super)"`); `pub use` visibility is a gap |
+| `use` / `import` | `use path::{a, b as c, *};` | `import x from "m"`, `import { a as b } from "m"`, `import * as ns from "m"`, `import type { T } from "m"` | Same, no `import type` | `import_statement` | `source` string, `specifiers` list of `import_specifier`, `type_only`; static imports are dependency edges; `require()` and dynamic `import()` stay `call_expression` gaps |
+| Import specifier | `a`, `b as c`, `*`, `self` | default/named/namespace binding | Same | `import_specifier` | `name`, `alias` (`null` when unaliased); Rust grouped `use` lowering is defined in [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) |
+| `export` / visibility | `pub`, `pub(crate)`, `pub(super)` on items | `export ...`, `export default ...`, `export { a } from "m"` | Same | `export_statement` or `visibility` field | TS/JS exports use `export_statement` (`declaration`, `specifiers`, `source`, `default`), with `source` non-null for re-exports; `export type` has no `type_only` field; Rust visibility populates `visibility` (`"pub"`, `"pub(crate)"`, `"pub(super)"`); `pub use` visibility is a gap |
 | `#[...]` / `@decorator` | Outer `#[...]` and inner `#![...]` attributes | `@Component(...)` decorators | Same | `attribute` | `name`, `arguments` (raw text), `syntax` (`"attribute"` or `"decorator"`) |
 | `impl` block | `impl<T> Trait for Type { ... }` | — | — | `rust_impl_block` (extension) | `type`, `trait` (`null` for inherent impls), `body`, `attributes`; Rust-only kind |
 
@@ -257,6 +262,18 @@ v0.1.0 limits; see [Coverage gaps](#coverage-gaps).
 - **Visibility and exports.** Rust `pub`/`pub(crate)`/`pub(super)` becomes `visibility` on the
   declaration. TypeScript/JavaScript `export` wraps the declaration in `export_statement`.
   TypeScript member `private`/`protected`/`public` becomes `visibility` on the member.
+- **Imports and re-exports.** TypeScript/JavaScript static imports lower to `import_statement`
+  (`source`, `specifiers`, `type_only`); static re-exports lower to `export_statement` with nullable
+  `source`, and `export type` has no `type_only` field. Rust `use` trees lower to one
+  `import_statement`: `source` is the raw path/tree text after `use` and before `;`, and
+  `specifiers` contains one leaf `import_specifier` per imported leaf with `name` set to the full
+  leaf path from the crate/current scope and `alias` set to the `as` alias or `null` (for example
+  `use crate::features::{self, billing::api as api_mod, *};` yields `crate::features`,
+  `crate::features::billing::api`, and `crate::features::*`). `pub use` is still an
+  `import_statement` without visibility metadata. Static imports with import attributes remain
+  `import_statement` edges; attributes are not represented. No new UAST kinds or fields are added for
+  dependency rules; see [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) and
+  [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies).
 - **Conditionals and matching.** `if` statements/expressions and ternaries all lower to
   `if_expression`; Rust `match` and TS/JS `switch` both lower to `match_expression`. Switch
   fallthrough is explicit on `match_arm.fallthrough`; Rust arms always have `fallthrough = false`.
@@ -288,6 +305,9 @@ Rules that depend on them should use `unknown` nodes or avoid relying on their s
 - `dyn Trait` and `impl Trait` type positions are approximated as `type_reference`.
 - `if let` / `while let` / `let-else` pattern bindings are not represented in full.
 - Re-export visibility (`pub use`) and crate-level inner attributes may lose placement.
+- Dependency-rule Rust resolution is file-convention only: bare edition-2015/2018 local paths,
+  `extern crate`, `#[path]`, re-export facade following, workspace/custom Cargo targets, and
+  macro-generated imports are gaps; see [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies).
 - `ref` bindings and `&mut` type parity are not modeled; `mutable` is preserved on identifier
   patterns, variables, and parameters.
 - Weak keywords: `union` items lower to `unknown`; `raw` borrows (`&raw const`/`&raw mut`) lower to
@@ -309,8 +329,12 @@ Rules that depend on them should use `unknown` nodes or avoid relying on their s
   field; `yield*` delegation has no delegation field; `for await...of` has no async loop marker;
   `using` and `await using` declarations are not represented in `variable_declaration.kind`. These
   forms lower to `unknown` or the nearest node and are not modeled.
-- CommonJS `require()` calls remain `call_expression` (not `import_statement`), and
-  `module.exports` / `exports.x` assignments remain `assignment` (not `export_statement`).
+- CommonJS `require()` calls remain `call_expression` (not `import_statement`), dynamic `import()`
+  stays `call_expression`, and `module.exports` / `exports.x` assignments remain `assignment` (not
+  `export_statement`). TypeScript `import x = require("...")` / `export =`, ambient `declare module`,
+  and triple-slash `/// <reference path>` are not dependency edges; `export type` has no `type_only`
+  field. See [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies) for
+  the dependency-rule form matrix and resolver gaps.
 - JSX is represented only with the `jsx_*` extension kinds; JSX fragments and spread attributes may
   lower to `unknown`.
 - Decorator evaluation order and metadata are not modeled beyond `attribute`.

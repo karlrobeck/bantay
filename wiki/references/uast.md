@@ -64,7 +64,8 @@ Every node is a JSON-compatible object:
   exposed.
 - `span` (object, required): source location. `start` and `end` each contain `byte` (0-based byte
   offset, end exclusive), `line` (1-based), and `column` (1-based count of Unicode scalar values
-  from the start of the line).
+  from the start of the line). Test `diagnostic(...)` assertions use the same 1-based start-inclusive,
+  end-exclusive line/column coordinates.
 - `language` (string, required): one of the supported language IDs (`rust`, `typescript`,
   `javascript`, `json`, `yaml`, `toml`, `xml`, `html`); inherited by every node from the file.
 - `native_kind` (string, optional): the source parser's node kind. On the node envelope it is
@@ -166,13 +167,45 @@ Its per-language syntax mapping is documented in the
 - `field_definition`: `name: identifier`, `type: node | null`, `value: node | null`,
   `attributes: list<attribute>`, `visibility: string | null`.
 - `import_statement`: `source: string`, `specifiers: list<import_specifier>`,
-  `type_only: boolean`. `source` is the module specifier or Rust path text.
+  `type_only: boolean`. `source` is the module specifier for TypeScript/JavaScript or Rust path/tree
+  text for `use`.
 - `import_specifier`: `name: string`, `alias: string | null`.
 - `export_statement`: `declaration: node | null`, `specifiers: list<string>`,
   `source: string | null`, `default: boolean`.
 - `module_definition`: `name: identifier`, `body: block | null`, `visibility: string | null`.
 - `attribute`: `name: string`, `arguments: string | null`, `syntax: "attribute" | "decorator"`.
   `arguments` is raw text inside the attribute/decorator delimiters.
+
+### Import and export lowering
+
+Dependency resolution is a layer over these existing nodes and adds no new UAST kinds or fields in
+v0.1.0. See
+[Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies#supported-importexport-forms-and-gaps)
+for the complete dependency edge form matrix and gaps.
+
+- TypeScript/JavaScript: static `import` declarations (including side-effect imports, `import type`,
+  and static imports with import attributes) lower to `import_statement` with `source` and
+  `type_only`; import attributes are not represented and the import remains a dependency edge.
+  Static `export ... from`, `export * from`, `export * as ns from`, and `export type ... from` lower
+  to `export_statement` with non-null `source`. `export_statement` has no `type_only` field, so
+  `export type` cannot be distinguished from a value re-export. Dynamic `import()` and CommonJS
+  `require()` remain `call_expression` gaps; `module.exports` and `exports.x` remain `assignment`
+  gaps; TypeScript `import x = require("...")` / `export =`, ambient `declare module`, and
+  triple-slash `/// <reference path>` are not represented as import/export statement edges.
+- Rust: `use` trees lower to one `import_statement`. `source` is the raw path/tree text after `use`
+  and before `;` (for example `crate::features::{billing::api, model}`). `specifiers` contains one
+  leaf `import_specifier` per imported leaf: `name` is the full leaf path from the crate/current
+  scope including the shared prefix, and `alias` is the `as` alias or `null`. For example,
+  `use crate::features::{self, billing::api as api_mod, *};` yields leaves `crate::features`,
+  `crate::features::billing::api` (alias `api_mod`), and `crate::features::*`. `use crate::x as y;`
+  yields leaf `name = "crate::x"`, alias `y`. `pub use` is still an `import_statement`; its
+  visibility is not represented (documented gap).
+
+### Contextual field names
+
+Rust `if_expression.test` and `loop_statement.test` remain valid UAST field names because field
+positions accept contextual identifiers; `test` is not an active keyword and is only a contextual
+top-level declaration in `*.test.bantay` files.
 
 ### Types
 

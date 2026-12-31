@@ -7,6 +7,7 @@ These rules enforce repository design conventions for a vertical-slicing codebas
 - Feature files follow `<feature>.<type>.<ext>`, where the feature directory name matches the
   filename placeholder.
 - Log files are not committed under `src/`.
+- Shared code does not import feature code (dependency boundary).
 
 All examples are diagnostics only, as required for file conventions in v0.1.0. Path syntax and
 semantics are defined in
@@ -22,6 +23,7 @@ repository-root/
 │   ├── feature_file_naming.bantay
 │   ├── no_log_files_in_src.bantay
 │   ├── required_agents_md.bantay
+│   ├── shared_no_feature_imports.bantay
 │   ├── vertical_slicing_layout.bantay
 │   └── vertical_slicing_roots.bantay
 └── src/
@@ -41,11 +43,16 @@ version = "0.1"
 rulebase = ["rules"]
 languages = ["rust", "typescript", "javascript"]
 exclude = ["target/**", "node_modules/**", "dist/**", ".git/**"]
+
+[[imports.aliases]]
+prefix = "@/"
+target = "src"
 ```
 
-`include` and `exclude` filter repository entries for every rule kind (pattern, `files`, and
-`layout`) and for `[[schemas]]` mappings. The repository root
-is the directory containing `bantay.toml`; all `p"..."` paths are relative to it.
+`include` and `exclude` filter repository entries for rule kinds (pattern, `files`, `layout`, and
+`dependencies` importers) and for `[[schemas]]` mappings; dependency resolution targets use the full
+repository file index. The repository root is the directory containing `bantay.toml`; all `p"..."`
+paths are relative to it.
 
 ## 1. Require `AGENTS.md` at the root
 
@@ -173,13 +180,48 @@ rule no_log_files_in_src {
 - The `where` block has only `register_diagnostic`, so every selected file is reported.
 - The rule reports an error targeted at each matching file path.
 
+## 6. Keep shared code independent of feature code
+
+Use a `dependencies` rule for resolved import boundaries; the `@/` alias from `bantay.toml`
+resolves to `src`:
+
+```bantay
+// rules/shared_no_feature_imports.bantay
+rule shared_no_feature_imports {
+  level = "warn",
+  description = "Shared code must not depend on feature code.",
+  languages = [typescript, javascript],
+  dependencies {
+    forbid from p"src/shared/**" to p"src/features/**"
+      message = "Shared code must not import feature code.",
+    allow from p"src/shared/**" to p"src/features/shared-contract/**",
+  }
+}
+```
+
+- `from` matches the importing file path; `to` matches the resolved target file path. Relative
+  imports and configured `[[imports.aliases]]` prefixes are resolved.
+- Any matching `allow` suppresses the edge regardless of declaration order; otherwise the first
+  matching `forbid` supplies the message.
+- Dependency rules are diagnostics-only and accept code-only `languages`; they reject `profile`,
+  `resolve_refs`, `where`, `register_diagnostic`, `=>`, and `fix_kind`.
+- Direct edges only: add clauses for transitive paths if needed. See
+  [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies) and
+  [Dependency examples](https://github.com/karlrobeck/bantay/wiki/Examples-Dependencies).
+
 ## Notes
 
-- All five rules live in one rulebase and share `bantay.toml`.
+- All six rules live in one rulebase and share `bantay.toml`.
 - File and layout rules do not set `languages`, `profile`, or `resolve_refs` and do not accept
   fixes (`fix_kind`, `=>`). Layout rules never call `register_diagnostic`; unmatched `require` items
   report automatically.
+- Dependency rules set only code-only `languages` when narrower than all code languages, never call
+  `register_diagnostic`, and report automatic clause diagnostics plus engine resolution diagnostics.
 - To allow generated files under `src/`, add a narrower exclusion or adjust the path patterns;
-  `exclude` applies to layout requirements too.
-- `layout require` patterns cannot contain captures; use captures only in `files` selectors and
-  conditions such as `$filename <: ...`.
+  `exclude` applies to layout requirements and dependency importers (resolution targets still use the
+  full repository index).
+- `layout require` and dependency `from`/`to` patterns cannot contain captures; use captures only in
+  `files` selectors and conditions such as `$filename <: ...`.
+- Tests for these rules live in separate `*.test.bantay` files; see
+  [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing) and
+  [Testing examples](https://github.com/karlrobeck/bantay/wiki/Examples-Testing).

@@ -46,17 +46,22 @@ Source files map to flat wiki page names (the wiki has a flat page namespace):
 | `guides/<name>.md` | `Guide-<Title>.md` |
 | `examples/<name>.md` | `Examples-<Title>.md` |
 
+For example, `wiki/language/testing.md` publishes as `Language-Testing.md`,
+`wiki/language/dependencies.md` as `Language-Dependencies.md`, `wiki/examples/testing.md` as
+`Examples-Testing.md`, and `wiki/examples/dependencies.md` as `Examples-Dependencies.md`.
+
 - Page bodies link to other pages with full wiki URLs
   (`https://github.com/karlrobeck/bantay/wiki/Reference-Tokens`) so links work both in the
   repository view and on the wiki. `_Sidebar.md` uses flat page names.
 - Keep `wiki/Home.md`, `wiki/references/tokens.md`, and `wiki/references/keywords.md` in sync with
   `wiki/language/overview.md`, `wiki/language/syntax.md`, `wiki/language/patterns.md`,
-  `wiki/language/rules.md`, `wiki/language/file-conventions.md`,
-  `wiki/language/document-formats.md`, `wiki/language/profiles.md`,
-  `wiki/references/languages.md`, `wiki/references/rulebase.md`, and `wiki/references/uast.md`
-  whenever the language changes. Update `wiki/_Sidebar.md` whenever a page is added or removed. Keep
-  `wiki/External-References.md` current when adding external sources, and update the guides/examples
-  when their snippets describe the changed contract.
+  `wiki/language/rules.md`, `wiki/language/testing.md`, `wiki/language/dependencies.md`,
+  `wiki/language/file-conventions.md`, `wiki/language/document-formats.md`,
+  `wiki/language/profiles.md`, `wiki/references/languages.md`, `wiki/references/rulebase.md`, and
+  `wiki/references/uast.md` whenever the language changes. Update `wiki/_Sidebar.md` whenever a page
+  is added or removed. Keep `wiki/External-References.md` current when adding external sources, and
+  update the guides/examples (including `wiki/examples/testing.md` and
+  `wiki/examples/dependencies.md`) when their snippets describe the changed contract.
 
 Publishing requires the wiki repository to exist. GitHub creates `bantay.wiki.git` only after the
 first page is saved in the repository's Wiki tab; this is a one-time manual step. After that:

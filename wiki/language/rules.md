@@ -1,9 +1,11 @@
 # Rules
 
 A `.bantay` file declares one rule: an identifier, metadata, and exactly one body. This page
-describes the three rule bodies, the code and document rule families, and the diagnostics and fixes
-they produce. The normative grammar is in
-[Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax).
+describes the four rule bodies (`pattern`, `files`, `layout`, and `dependencies`), the code and
+document rule families, and the diagnostics and fixes they produce. The normative grammar is in
+[Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax); dependency resolution details
+are in [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies); rule tests
+are in [Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing).
 
 ## Rule anatomy
 
@@ -30,17 +32,19 @@ rule no_console_log {
 | --- | --- |
 | Rule ID | Snake_case identifier; must be unique across the rulebase; the file name should be `<rule_id>.bantay` |
 | `title` | Optional human-readable name; defaults to the rule ID |
-| `description` | Optional explanation; also used as the default message for layout requirements |
+| `description` | Optional explanation; also used as the default message for layout requirements and dependency `forbid` clauses |
 | `level` | Optional `"error"`, `"warn"`, `"info"`, `"hint"`, or `"off"`; defaults to `"warn"` |
-| `languages` | `pattern` rules only; defaults to the configured languages (all eight supported languages); effective languages must belong to one family |
+| `languages` | `pattern` and `dependencies` rules; pattern defaults to configured languages (all eight), dependencies defaults to all three code languages; pattern effective languages must belong to one family and dependency languages must be code-only |
 | `profile` | Data-family `pattern` rules only; profile ID (`openapi`, `json_schema`, `compose`, `kubernetes`) |
 | `resolve_refs` | Data-family `pattern` rules only; boolean, default `false` |
 | `tags` | Optional list of strings |
-| Body | Exactly one of `pattern`, `files`, or `layout` |
+| Body | Exactly one of `pattern`, `files`, `layout`, or `dependencies` |
 
 `level` in `bantay.toml` overrides the rule's level; see
 [Rulebase and configuration](https://github.com/karlrobeck/bantay/wiki/Reference-Rulebase).
-`languages`, `profile`, and `resolve_refs` are invalid on `files` and `layout` rules.
+`languages`, `profile`, and `resolve_refs` are invalid on `files` and `layout` rules; `profile` and
+`resolve_refs` are invalid on `dependencies` rules, which also reject `where`/conditions,
+`register_diagnostic`, `=>`, and `fix_kind`.
 
 ## Pattern rules
 
@@ -131,38 +135,35 @@ replacement, a metavariable bound to a snippet/text, or `.` (delete). A language
 whose tag does not match the current file language does not apply, so prefer per-language arms for
 rules with fixes.
 
-### Import and dependency limitations
+### Import and dependency analysis
 
-v0.1.0 code rules are **per-file**. They can match raw `import_statement.source` text (and
-`export_statement.source` for TypeScript/JavaScript re-exports), but they cannot resolve imports to
-repository files, apply package aliases or Rust module paths, or analyze a cross-file dependency
-graph. `multifile` remains reserved for future cross-file patterns, and `files` and `layout` rules
-inspect paths only.
+v0.1.0 `pattern` rules are **per-file**. Import nodes expose raw `import_statement.source` text
+(`export_statement.source` for TypeScript/JavaScript re-exports), but pattern rules do not resolve
+imports to repository files, apply package aliases or Rust module paths, or analyze a cross-file
+dependency graph. `multifile` remains reserved for future cross-file pattern matching, and `files`
+and `layout` rules inspect paths only.
 
-A shared/feature boundary can be approximated by matching raw specifier text:
+Use the `dependencies` body for resolved import/export boundaries:
 
 ```bantay
 rule shared_no_feature_imports {
   level = "warn",
-  description = "Shared code must not import feature code.",
+  description = "Shared code must not depend on feature code.",
   languages = [typescript, javascript],
-  pattern import_statement(source = $source) as $import where {
-    $filename <: p"src/shared/**",
-    $source <: r".*features/.*",
-    register_diagnostic(span = $import, message = "Shared code must not import feature code.")
+  dependencies {
+    forbid from p"src/shared/**" to p"src/features/**"
+      message = "Shared code must not import feature code.",
+    allow from p"src/shared/**" to p"src/features/shared-contract/**",
   }
 }
 ```
 
-This is a syntactic text match, not dependency analysis: relative imports (`../features/...`) and
-aliases are not resolved against the importing file, `tsconfig.json` paths and package exports are
-not read, external packages containing the matched text can produce false positives, Rust `use`
-paths (`crate::`, `super::`, `self::`) are not resolved, and transitive imports, cycles, and layers
-cannot be checked. TypeScript/JavaScript dynamic `import()` and CommonJS `require()` remain
-`call_expression` gaps, and TypeScript/JavaScript `export ... from` uses `export_statement.source`
-rather than `import_statement` (see [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST)
-and [Supported languages](https://github.com/karlrobeck/bantay/wiki/Reference-Languages)). Use the
-workaround only as a rough guard until dependency rules are supported.
+Dependency rules resolve relative paths, explicit TypeScript/JavaScript aliases from
+`[[imports.aliases]]`, and direct Rust module paths by file convention. Remaining v0.1.0 gaps include
+transitive/cycle/layer analysis, manifest parsing (`tsconfig.json`/`package.json`/`Cargo.toml`),
+external package bans, dynamic `import()`/CommonJS `require()`, re-export facade following, and Rust
+aliases. See [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies) for the
+resolution algorithms, supported forms, diagnostics, and limits.
 
 ### Document rules (data and markup)
 
@@ -280,14 +281,56 @@ rule repository_baseline {
 - Layout rules have no `where` block and no fixes. `languages`, `profile`, and `resolve_refs`
   metadata are invalid on layout rules.
 
+## Dependency rules (`dependencies`)
+
+A dependency rule runs over selected code files and checks direct resolved import/export edges
+against `forbid` and `allow` clauses:
+
+```bantay
+rule shared_no_feature_imports {
+  level = "warn",
+  description = "Shared code must not depend on feature code.",
+  languages = [typescript, javascript],
+  dependencies {
+    forbid from p"src/shared/**" to p"src/features/**"
+      message = "Shared code must not import feature code.",
+    allow from p"src/shared/**" to p"src/features/shared-contract/**",
+  }
+}
+```
+
+- `from p"..."` matches the importing file's final repository-relative path; `to p"..."` matches the
+  resolved target file's final repository-relative path. Both accept globs and alternations only;
+  captures are validation errors.
+- A body requires at least one `forbid` clause. For each edge, any matching `allow` suppresses the
+  edge regardless of declaration order; otherwise the first matching `forbid` in declaration order
+  supplies the message (falling back to rule `description`, then a synthesized default).
+- One diagnostic is reported per violating resolved target edge per rule at the full
+  `import_statement`/`export_statement`/Rust `use` node span, with the rule's effective severity.
+  Dependency diagnostics are automatic; there is no `where` block or `register_diagnostic` call.
+- `dependencies` accepts code-only `languages` (defaults to all three code languages, intersected
+  with config `languages`; an empty effective set skips the rule). `profile`, `resolve_refs`,
+  `register_diagnostic`, `=>`, and `fix_kind` are validation errors; dependency rules are
+  diagnostics-only.
+- Engine-scoped resolution diagnostics report unresolved repository-local imports, unmatched
+  repository-like prefixes (`@/` or `~/`), escaping/invalid paths, unsupported query/hash
+  specifiers, and ambiguous Rust modules once per statement node per run with severity `"error"`;
+  they are not suppressed by `allow` or rule `level = "off"`.
+- Supported forms include static TypeScript/JavaScript imports/re-exports (including type-only
+  edges) and direct Rust `crate::`/`self::`/`super::` `use` paths. Dynamic import/require, CommonJS
+  exports, Rust `#[path]`, re-export facades, bare edition paths, manifests, and Rust aliases are
+  documented gaps in [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies).
+
 ## Diagnostics and fixes
 
 A diagnostic contains:
 
 - the rule ID and effective severity,
-- the message from `register_diagnostic` or the layout `require` item,
-- a target: a source span for code, data, and markup rules, or a repository path for file rules and
-  concrete layout requirements.
+- the message from `register_diagnostic`, the layout `require` item, or a dependency `forbid`
+  clause,
+- a target: a source span for code, data, markup, and dependency rules, or a repository path for file
+  rules and concrete layout requirements. Resolution diagnostics are engine-scoped errors at import
+  statement spans.
 
 `register_diagnostic` signatures:
 
@@ -298,10 +341,11 @@ register_diagnostic(path = <path>, message = <string>, severity = <string>?)
 
 - `message` is required in both forms.
 - `severity` is optional in both forms and defaults to the rule's effective level.
-- `fix_kind` is allowed only on span diagnostics in code-family rules.
-- `span` and `path` are mutually exclusive. Code, data, and markup pattern rules use `span`; `files`
-  rules use `path`. Layout rules never call `register_diagnostic`; their diagnostics come from
-  `require` items.
+- `fix_kind` is allowed only on span diagnostics in code-family `pattern` rules.
+- `span` and `path` are mutually exclusive. Code, data, and markup `pattern` rules use `span`;
+  `files` rules use `path`. Layout rules never call `register_diagnostic`; their diagnostics come
+  from `require` items. Dependency rules never call `register_diagnostic`; their diagnostics and
+  engine resolution diagnostics are automatic.
 
 ### Fix safety
 
@@ -310,9 +354,20 @@ register_diagnostic(path = <path>, message = <string>, severity = <string>?)
 - `"unsafe"`: the rewrite may change behavior; it is the default when `fix_kind` is omitted.
 
 Fixes replace the source span of the matched node with the rendered replacement snippet. They are
-applied only to code-family rules; data, markup, file, and layout rules never modify files in
-v0.1.0. Formatting of the surrounding file and comments inside the replaced span are not preserved.
-Rewrites are single-file; cross-file edits, file creation, and file renames are future work.
+applied only to code-family `pattern` rules; data, markup, file, layout, and dependency rules never
+modify files in v0.1.0. Formatting of the surrounding file and comments inside the replaced span are
+not preserved. Rewrites are single-file; cross-file edits, file creation, and file renames are
+future work.
+
+## Testing rules
+
+Rule tests live in `*.test.bantay` files and run with `bantay test`; they are not `.bantay` rule
+files and are skipped by rule discovery. A test file contains one contextual
+`test <rule_id> { ... }` declaration and fixtures/assertions for `pattern` (code, data, markup),
+`files`, `layout`, and `dependencies` rules. The normative test model, grammar, fixture modes,
+parameterized rows, assertions, and CLI contract are in
+[Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing); examples are in
+[Testing examples](https://github.com/karlrobeck/bantay/wiki/Examples-Testing).
 
 ## Validation
 
@@ -322,15 +377,19 @@ file/layout rules, profile/language incompatibilities, pattern and `files` rules
 diagnostic (and layout rules without `require`), `register_diagnostic`/`schema(...)` in the wrong
 positions, rewrite replacements outside snippet/metavariable-bound-to-snippet-or-text/`.`,
 `sequential` outside the top level, wrong diagnostic arguments or types, `fix_kind`/`=>` in
-file/layout rules, captures in `layout` requirements, invalid path patterns/selectors, invalid
+file/layout/dependency rules, captures in `layout` requirements and dependency `from`/`to` patterns,
+dependency bodies without `forbid` or with invalid clauses, invalid path patterns/selectors, invalid
 schema files or references, invalid regex capture counts, reserved `$bantay_*` names, reserved
 keyword use as a rule ID, capture, or user-defined metavariable (predefined `$program` is exempt),
 and unknown UAST node kinds or fields. When the effective language set is non-empty, validation
-also rejects mixed families, `profile`/`resolve_refs` on code/markup rules, selectors/schema
+also rejects mixed pattern families, `profile`/`resolve_refs` on code/markup rules, selectors/schema
 predicates in the wrong family, family-invalid diagnostic targets (`path` in pattern rules), fixes
 in data/markup rules, `$program`/`$document` outside their families, bare snippets unless the rule
 is code-family with exactly one effective code language, language-tagged snippets outside the
-effective set, and bare backtick snippet replacements in multi-language rules. Disabled
-(`level = "off"`) rules are still validated; rules with an empty effective language set are skipped
-after structural and metadata validation. The complete list is in
-[Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax#validation-errors).
+effective set, and bare backtick snippet replacements in multi-language rules. Dependency rules also
+reject non-code `languages`, `profile`, `resolve_refs`, `where`/conditions, `register_diagnostic`,
+`=>`, and `fix_kind`. Disabled (`level = "off"`) rules are still validated; rules with an empty
+effective language set are skipped after structural and metadata validation. The complete list is in
+[Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax#validation-errors); test-file
+validation is in
+[Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing#validation-errors).

@@ -6,7 +6,9 @@ rules) can rewrite the matched code. Patterns appear in the `pattern` body of co
 rules, as the right-hand side of `<:` conditions, as node-pattern field values, and in the `where`
 conditions of file rules.
 
-The grammar is defined in [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax).
+The grammar is defined in [Syntax](https://github.com/karlrobeck/bantay/wiki/Language-Syntax). Rule
+fixtures and assertions are defined in
+[Testing rules](https://github.com/karlrobeck/bantay/wiki/Language-Testing).
 
 ## Code snippets
 
@@ -111,9 +113,10 @@ kind(field = pattern, other_field = pattern)
 - Document rules match their top-level pattern against the document subject (each document root
   value for data, the `document` node for markup), not against every node. Use `contains`,
   `within`, selectors, or node fields to reach nested nodes.
-- Import nodes expose raw `import_statement.source` text (`export_statement.source` for
-  TypeScript/JavaScript re-exports); v0.1.0 does not resolve imports or build a dependency graph.
-  See [import and dependency limitations](https://github.com/karlrobeck/bantay/wiki/Language-Rules#import-and-dependency-limitations).
+- Per-file `pattern` rules expose raw `import_statement.source` text (`export_statement.source` for
+  TypeScript/JavaScript re-exports); they do not resolve imports to repository files. Use the
+  `dependencies` rule body for resolved import/export boundaries and alias-aware checks; see
+  [Dependencies](https://github.com/karlrobeck/bantay/wiki/Language-Dependencies).
 
 ```bantay
 rule no_unwrap {
@@ -403,10 +406,10 @@ values and assignments, not a node pattern.
 - `pattern => .` deletes the matched span.
 - Rewrites are usable anywhere a pattern or condition is valid inside code-family rules. In a
   `where` block the left side must be a metavariable: `$call => `logger.info($message)``.
-- Fixes apply only to code-family rules. `fix_kind = "safe"` marks a semantic-preserving fix;
-  `fix_kind = "unsafe"` (the default) marks a fix that may change behavior. `fix_kind` is passed to
-  `register_diagnostic`. Data, markup, file, and layout rules are diagnostics-only: `=>` and
-  `fix_kind` are validation errors there.
+- Fixes apply only to code-family `pattern` rules. `fix_kind = "safe"` marks a semantic-preserving
+  fix; `fix_kind = "unsafe"` (the default) marks a fix that may change behavior. `fix_kind` is passed
+  to `register_diagnostic`. Data, markup, file, layout, and dependency rules are diagnostics-only:
+  `=>` and `fix_kind` are validation errors there.
 - In a rule with more than one effective code language, a bare backtick snippet replacement is a
   validation error: use a language-tagged replacement scoped to the matching language arm, a
   metavariable bound to a snippet/text, or `.` (delete). A rewrite whose language tag does not match
