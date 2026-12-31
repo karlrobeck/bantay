@@ -2,5 +2,35 @@
 name = "bantay"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.85"
+description = "An all-in-one rule enforcer and linter for your codebase, powered by a custom file extension and DSL."
+authors = ["Karl Robeck Alferez"]
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/karlrobeck/bantay"
+keywords = ["cli", "dsl", "linter", "rules"]
+categories = ["command-line-utilities", "development-tools"]
+publish = false
 
 [dependencies]
+
+# The crate is publish = false, so dist needs an explicit opt-in to ship it.
+[package.metadata.dist]
+dist = true
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+all = "warn"
+pedantic = "warn"
+nursery = "warn"
+cargo = "warn"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+
+[profile.dist]
+inherits = "release"
+lto = "thin"

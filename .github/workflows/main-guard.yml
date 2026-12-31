@@ -1,0 +1,26 @@
+name: Main PR guard
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  preview-source:
+    name: preview-source
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the repository's preview branch as the PR source
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          BASE_REPO: ${{ github.repository }}
+        run: |
+          if [[ "$HEAD_REPO" != "$BASE_REPO" || "$HEAD_REF" != "preview" ]]; then
+            echo "::error::Only the repository's preview branch may target main (got ${HEAD_REPO}:${HEAD_REF})."
+            exit 1
+          fi
+          echo "PR source is preview; OK."
