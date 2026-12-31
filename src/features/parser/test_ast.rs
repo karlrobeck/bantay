@@ -69,7 +69,6 @@ pub struct FileOutput {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextLiteral {
     pub(crate) value: String,
-    pub(crate) span: Span,
 }
 
 /// A standalone `@{name}` placeholder token.
@@ -111,7 +110,6 @@ pub enum TemplateInt {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiagnosticAssertion {
     pub(crate) args: Vec<DiagnosticArg>,
-    pub(crate) span: Span,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -46,7 +46,9 @@ pub struct Token {
 /// Every lexical token of the v0.1.0 language.
 ///
 /// Keywords are lexed as [`TokenKind::Ident`] and classified contextually by the parser.
-/// Literal payloads hold the decoded value.
+/// `STRING` and selector payloads hold the decoded value. Snippet payloads hold the raw inner
+/// source between the delimiters: escapes and metavariable placeholders are validated by the
+/// lexer but preserved verbatim for the later lowering pass.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TokenKind {
     Ident(String),

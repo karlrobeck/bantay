@@ -1,14 +1,22 @@
+//! Implementation of the `bantay ast` subcommand.
+
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use crate::features::cli::render;
 use crate::features::parser::ParseError;
 use crate::features::parser::{parse_rule_file, parse_test_file};
-use crate::shared::diagnostic::format_source_error;
+use crate::shared::span::Span;
+
+#[derive(Clone, Copy, Debug)]
+enum FileMode {
+    Rule,
+    Test,
+}
 
 /// A failure while running the `ast` subcommand.
 #[derive(Debug)]
-pub enum CliError {
+pub(super) enum CliError {
     Read { path: PathBuf, message: String },
     UnsupportedFile { path: PathBuf },
     Source { path: PathBuf, error: ParseError },
@@ -37,45 +45,68 @@ impl fmt::Display for CliError {
     }
 }
 
+fn format_source_error(path: &str, span: Span, message: &str) -> String {
+    format!("{path}:{}:{}: error: {message}", span.line(), span.column())
+}
+
+fn mode_for_path(path: &Path) -> Option<FileMode> {
+    let name = path.file_name()?.to_string_lossy();
+    if name.ends_with(".test.bantay") {
+        Some(FileMode::Test)
+    } else if name.ends_with(".bantay") {
+        Some(FileMode::Rule)
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+fn mode_for_file_name(file_name: &str) -> Option<FileMode> {
+    if file_name.ends_with(".test.bantay") {
+        Some(FileMode::Test)
+    } else if file_name.ends_with(".bantay") {
+        Some(FileMode::Rule)
+    } else {
+        None
+    }
+}
+
+fn render_with_mode(mode: FileMode, source: &str) -> Result<String, ParseError> {
+    match mode {
+        FileMode::Rule => parse_rule_file(source).map(|file| render::render_rule_file(&file)),
+        FileMode::Test => parse_test_file(source).map(|file| render::render_test_file(&file)),
+    }
+}
+
+#[cfg(test)]
 #[derive(Debug)]
 pub(super) enum FileError {
     Unsupported,
     Parse(ParseError),
 }
 
-/// Parses and renders `source` in rule or test mode based on `file_name`.
+/// Chooses the grammar from `file_name` and renders `source`.
+#[cfg(test)]
 pub(super) fn render_source(file_name: &str, source: &str) -> Result<String, FileError> {
-    if file_name.ends_with(".test.bantay") {
-        parse_test_file(source)
-            .map(|file| render::render_test_file(&file))
-            .map_err(FileError::Parse)
-    } else if file_name.ends_with(".bantay") {
-        parse_rule_file(source)
-            .map(|file| render::render_rule_file(&file))
-            .map_err(FileError::Parse)
-    } else {
-        Err(FileError::Unsupported)
-    }
+    let Some(mode) = mode_for_file_name(file_name) else {
+        return Err(FileError::Unsupported);
+    };
+    render_with_mode(mode, source).map_err(FileError::Parse)
 }
 
 /// Reads `path`, parses it in rule or test mode based on its suffix, and renders its AST.
-pub fn execute(path: &Path) -> Result<String, CliError> {
+pub(super) fn execute(path: &Path) -> Result<String, CliError> {
+    let Some(mode) = mode_for_path(path) else {
+        return Err(CliError::UnsupportedFile {
+            path: path.to_path_buf(),
+        });
+    };
     let source = std::fs::read_to_string(path).map_err(|error| CliError::Read {
         path: path.to_path_buf(),
         message: error.to_string(),
     })?;
-    let file_name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .unwrap_or_default();
-    match render_source(file_name, &source) {
-        Ok(rendered) => Ok(rendered),
-        Err(FileError::Unsupported) => Err(CliError::UnsupportedFile {
-            path: path.to_path_buf(),
-        }),
-        Err(FileError::Parse(error)) => Err(CliError::Source {
-            path: path.to_path_buf(),
-            error,
-        }),
-    }
+    render_with_mode(mode, &source).map_err(|error| CliError::Source {
+        path: path.to_path_buf(),
+        error,
+    })
 }

@@ -1,5 +1,6 @@
 use proptest::prelude::*;
 
+use crate::features::tokenizer::keywords;
 use crate::features::tokenizer::token::{LexMode, SnippetLanguage, Token, TokenKind};
 use crate::features::tokenizer::tokenize;
 use crate::shared::span::Span;
@@ -82,8 +83,8 @@ fn snippet_value() -> impl Strategy<Value = String> {
     ])
 }
 
-fn escape_snippet(value: &str) -> String {
-    let mut out = String::from("`");
+fn escape_snippet_body(value: &str) -> String {
+    let mut out = String::new();
     for ch in value.chars() {
         match ch {
             '`' => out.push_str("\\`"),
@@ -92,14 +93,35 @@ fn escape_snippet(value: &str) -> String {
             other => out.push(other),
         }
     }
-    out.push('`');
     out
 }
 
 fn snippet_sample() -> impl Strategy<Value = Sample> {
-    snippet_value().prop_map(|value| Sample {
-        source: escape_snippet(&value),
-        kind: TokenKind::Snippet(value),
+    snippet_value().prop_map(|value| {
+        let body = escape_snippet_body(&value);
+        Sample {
+            source: format!("`{body}`"),
+            kind: TokenKind::Snippet(body),
+        }
+    })
+}
+
+fn snippet_placeholder_sample() -> impl Strategy<Value = Sample> {
+    let body = "a $name ${b} $_ $... z";
+    Just(Sample {
+        source: format!("`{body}`"),
+        kind: TokenKind::Snippet(body.to_owned()),
+    })
+}
+
+fn language_snippet_placeholder_sample() -> impl Strategy<Value = Sample> {
+    let body = "log($name, ${other}, $_, $...)";
+    Just(Sample {
+        source: format!("typescript\"{body}\""),
+        kind: TokenKind::LanguageSnippet {
+            language: SnippetLanguage::TypeScript,
+            text: body.to_owned(),
+        },
     })
 }
 
@@ -112,7 +134,7 @@ fn language_snippet_value() -> impl Strategy<Value = String> {
     ])
 }
 
-fn escape_language_snippet(value: &str) -> String {
+fn escape_language_snippet_body(value: &str) -> String {
     let mut out = String::new();
     for ch in value.chars() {
         match ch {
@@ -132,43 +154,64 @@ fn language_snippet_sample() -> impl Strategy<Value = Sample> {
             1 => SnippetLanguage::TypeScript,
             _ => SnippetLanguage::JavaScript,
         };
+        let body = escape_language_snippet_body(&value);
         Sample {
-            source: format!(
-                "{}\"{}\"",
-                language.as_str(),
-                escape_language_snippet(&value)
-            ),
+            source: format!("{}\"{body}\"", language.as_str()),
             kind: TokenKind::LanguageSnippet {
                 language,
-                text: value,
+                text: body,
             },
         }
     })
 }
 
 fn path_sample() -> impl Strategy<Value = Sample> {
-    "[a-z0-9_./*?{},-]{1,8}".prop_map(|text| Sample {
+    let simple = "[a-z0-9_./*?{},-]{0,8}".prop_map(|text| Sample {
         source: format!("p\"{text}\""),
         kind: TokenKind::PathPattern(text),
-    })
+    });
+    let escaped = prop::sample::select(vec![
+        (r#"p"a\"b""#, "a\"b"),
+        (r#"p"a\\b""#, "a\\\\b"),
+        (r#"p"a\*b""#, "a\\*b"),
+        (r#"p"a\?b""#, "a\\?b"),
+        (r#"p"a\{b\}""#, "a\\{b\\}"),
+        (r#"p"a\[b\]""#, "a\\[b\\]"),
+        (r#"p"""#, ""),
+    ])
+    .prop_map(|(source, text)| Sample {
+        source: source.to_owned(),
+        kind: TokenKind::PathPattern(text.to_owned()),
+    });
+    prop_oneof![simple, escaped]
 }
 
 fn regex_sample() -> impl Strategy<Value = Sample> {
-    "[a-zA-Z0-9 .*+?$()|/_-]{1,8}".prop_map(|text| Sample {
+    let simple = "[a-zA-Z0-9 .*+?$()|/_-]{0,8}".prop_map(|text| Sample {
         source: format!("r\"{text}\""),
         kind: TokenKind::Regex(text),
-    })
+    });
+    let escaped = prop::sample::select(vec![
+        (r#"r"a\"b""#, "a\"b"),
+        (r#"r"a\db""#, "a\\db"),
+        (r#"r"""#, ""),
+    ])
+    .prop_map(|(source, text)| Sample {
+        source: source.to_owned(),
+        kind: TokenKind::Regex(text.to_owned()),
+    });
+    prop_oneof![simple, escaped]
 }
 
 fn jsonpath_sample() -> impl Strategy<Value = Sample> {
-    "[a-zA-Z0-9 .*@()=:_-]{1,8}".prop_map(|text| Sample {
+    "[a-zA-Z0-9 .*@()=:_-]{0,8}".prop_map(|text| Sample {
         source: format!("jp\"{text}\""),
         kind: TokenKind::JsonPath(text),
     })
 }
 
 fn xpath_sample() -> impl Strategy<Value = Sample> {
-    "[a-zA-Z0-9 .*@()=:_/-]{1,8}".prop_map(|text| Sample {
+    "[a-zA-Z0-9 .*@()=:_/-]{0,8}".prop_map(|text| Sample {
         source: format!("xp\"{text}\""),
         kind: TokenKind::XPath(text),
     })
@@ -176,21 +219,36 @@ fn xpath_sample() -> impl Strategy<Value = Sample> {
 
 fn metavar_sample() -> impl Strategy<Value = Sample> {
     "[A-Za-z_][A-Za-z0-9_]{0,4}".prop_map(|word| {
-        let name = if word == "_" { "x".to_owned() } else { word };
-        Sample {
-            source: format!("${name}"),
-            kind: TokenKind::Metavar(name),
+        if word == "_" {
+            Sample {
+                source: "$_".to_owned(),
+                kind: TokenKind::AnonMetavar,
+            }
+        } else {
+            Sample {
+                source: format!("${word}"),
+                kind: TokenKind::Metavar(word),
+            }
         }
     })
 }
 
 fn braced_metavar_sample() -> impl Strategy<Value = Sample> {
-    "[A-Za-z_][A-Za-z0-9_]{0,4}".prop_map(|word| {
-        let name = if word == "_" { "x".to_owned() } else { word };
-        Sample {
-            source: format!("${{{name}}}"),
-            kind: TokenKind::Metavar(name),
-        }
+    "[A-Za-z_][A-Za-z0-9_]{0,4}"
+        .prop_filter(
+            "anonymous name is not valid in braced metavariables",
+            |word| word != "_",
+        )
+        .prop_map(|word| Sample {
+            source: format!("${{{word}}}"),
+            kind: TokenKind::Metavar(word),
+        })
+}
+
+fn spread_metavar_sample() -> impl Strategy<Value = Sample> {
+    Just(Sample {
+        source: "$...".to_owned(),
+        kind: TokenKind::SpreadMetavar,
     })
 }
 
@@ -217,6 +275,38 @@ fn punctuation_sample() -> impl Strategy<Value = Sample> {
     })
 }
 
+fn text_sample() -> impl Strategy<Value = Sample> {
+    let first = prop::char::range('a', 'z').prop_map(|ch| ch.to_string());
+    let rest = prop::collection::vec(
+        prop_oneof![
+            prop::char::range('a', 'z').prop_map(|ch| ch.to_string()),
+            Just(" ".to_owned()),
+            Just("\n".to_owned()),
+            Just("\t".to_owned()),
+        ],
+        0..5,
+    )
+    .prop_map(|parts| parts.concat());
+    (first, rest).prop_map(|(first, rest)| {
+        let value = format!("{first}{rest}");
+        Sample {
+            source: format!("\"\"\"{value}\"\"\""),
+            kind: TokenKind::Text(value),
+        }
+    })
+}
+
+fn param_sample() -> impl Strategy<Value = Sample> {
+    "[a-z][a-z0-9_]{0,5}"
+        .prop_filter("placeholder names cannot be reserved keywords", |word| {
+            !keywords::is_reserved(word)
+        })
+        .prop_map(|name| Sample {
+            source: format!("@{{{name}}}"),
+            kind: TokenKind::Param(name),
+        })
+}
+
 fn sample_strategy() -> impl Strategy<Value = Sample> {
     prop_oneof![
         ident_sample(),
@@ -225,14 +315,21 @@ fn sample_strategy() -> impl Strategy<Value = Sample> {
         string_sample(),
         snippet_sample(),
         language_snippet_sample(),
+        snippet_placeholder_sample(),
+        language_snippet_placeholder_sample(),
         path_sample(),
         regex_sample(),
         jsonpath_sample(),
         xpath_sample(),
         metavar_sample(),
         braced_metavar_sample(),
+        spread_metavar_sample(),
         punctuation_sample(),
     ]
+}
+
+fn test_sample_strategy() -> impl Strategy<Value = Sample> {
+    prop_oneof![sample_strategy(), text_sample(), param_sample()]
 }
 
 fn trivia() -> impl Strategy<Value = String> {
@@ -244,6 +341,29 @@ fn trivia() -> impl Strategy<Value = String> {
         Just(" // note\n".to_owned()),
         Just(" /* note */ ".to_owned()),
     ]
+}
+
+fn garbage_strategy() -> impl Strategy<Value = String> {
+    prop::collection::vec(
+        prop_oneof![
+            sample_strategy().prop_map(|sample| sample.source),
+            Just("$".to_owned()),
+            Just("@".to_owned()),
+            Just("\\".to_owned()),
+            Just("\"".to_owned()),
+            Just("`".to_owned()),
+            Just("/*".to_owned()),
+            Just("*/".to_owned()),
+            Just("'".to_owned()),
+            Just("\r".to_owned()),
+            Just("\n".to_owned()),
+            Just("\\u{".to_owned()),
+            Just("\\u{110000}".to_owned()),
+            any::<char>().prop_map(|ch| ch.to_string()),
+        ],
+        0..12,
+    )
+    .prop_map(|pieces| pieces.concat())
 }
 
 fn position_at(source: &str, offset: usize) -> (usize, usize) {
@@ -289,35 +409,66 @@ fn check_token_stream(source: &str, tokens: &[Token]) {
     }
 }
 
+fn check_sequence(source: &str, samples: &[Sample], tokens: &[Token]) {
+    let last = tokens.last().expect("token stream is not empty");
+    assert!(matches!(last.kind, TokenKind::Eof));
+    let actual = &tokens[..tokens.len() - 1];
+    assert_eq!(actual.len(), samples.len());
+    for (token, sample) in actual.iter().zip(samples.iter()) {
+        assert_eq!(token.kind, sample.kind);
+        let text = &source[token.span.start.offset..token.span.end.offset];
+        assert_eq!(text, sample.source);
+    }
+    check_token_stream(source, tokens);
+}
+
+fn build_sequence(leading: &str, samples: &[Sample], separators: &[String]) -> String {
+    let mut source = leading.to_owned();
+    for (index, sample) in samples.iter().enumerate() {
+        source.push_str(&sample.source);
+        let separator = separators.get(index).map_or(" ", String::as_str);
+        source.push_str(separator);
+    }
+    source
+}
+
 proptest! {
     #[test]
-    fn tokenizes_generated_token_sequences(
+    fn tokenizes_generated_rule_token_sequences(
         samples in prop::collection::vec(sample_strategy(), 0..8),
         separators in prop::collection::vec(trivia(), 0..8),
         leading in trivia(),
     ) {
-        let mut source = leading;
-        for (index, sample) in samples.iter().enumerate() {
-            source.push_str(&sample.source);
-            let separator = separators.get(index).map_or(" ", String::as_str);
-            source.push_str(separator);
-        }
+        let source = build_sequence(&leading, &samples, &separators);
         let tokens = tokenize(&source, LexMode::Rule)
-            .expect("generated token sequence should tokenize");
-        let last = tokens.last().expect("token stream is not empty");
-        prop_assert!(matches!(last.kind, TokenKind::Eof));
-        let actual = &tokens[..tokens.len() - 1];
-        prop_assert_eq!(actual.len(), samples.len());
-        for (token, sample) in actual.iter().zip(samples.iter()) {
-            prop_assert_eq!(&token.kind, &sample.kind);
-            let text = &source[token.span.start.offset..token.span.end.offset];
-            prop_assert_eq!(text, sample.source.as_str());
-        }
-        check_token_stream(&source, &tokens);
+            .expect("generated rule token sequence should tokenize");
+        check_sequence(&source, &samples, &tokens);
+    }
+
+    #[test]
+    fn tokenizes_generated_test_token_sequences(
+        samples in prop::collection::vec(test_sample_strategy(), 0..8),
+        separators in prop::collection::vec(trivia(), 0..8),
+        leading in trivia(),
+    ) {
+        let source = build_sequence(&leading, &samples, &separators);
+        let tokens = tokenize(&source, LexMode::Test)
+            .expect("generated test token sequence should tokenize");
+        check_sequence(&source, &samples, &tokens);
     }
 
     #[test]
     fn tokenizer_is_total_on_arbitrary_text(source in any::<String>()) {
+        for mode in [LexMode::Rule, LexMode::Test] {
+            match tokenize(&source, mode) {
+                Ok(tokens) => check_token_stream(&source, &tokens),
+                Err(error) => check_span_bounds(&source, error.span),
+            }
+        }
+    }
+
+    #[test]
+    fn tokenizer_is_total_on_structured_garbage(source in garbage_strategy()) {
         for mode in [LexMode::Rule, LexMode::Test] {
             match tokenize(&source, mode) {
                 Ok(tokens) => check_token_stream(&source, &tokens),

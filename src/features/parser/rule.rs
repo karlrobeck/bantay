@@ -424,7 +424,7 @@ fn parse_regex_primary(cursor: &mut Cursor<'_>) -> Result<Pattern, ParseError> {
         _ => return Err(cursor.error("regex")),
     };
     let span = cursor.bump().span;
-    let literal = RegexLiteral { text, span };
+    let literal = RegexLiteral { text };
     let mut captures = Vec::new();
     if cursor.at(&TokenKind::LParen) {
         cursor.bump();
@@ -625,7 +625,7 @@ fn parse_builtin_primary(
     cursor.bump();
     cursor.expect(&TokenKind::LParen, "`(`")?;
     if word == "program" {
-        let (fields, closing) = parse_fields(cursor, true)?;
+        let (fields, closing) = parse_fields(cursor)?;
         return Ok(Pattern {
             span: start.join(closing),
             kind: PatternKind::Program(fields),
@@ -649,7 +649,7 @@ fn parse_node_primary(cursor: &mut Cursor<'_>, start: Span) -> Result<Pattern, P
     }
     let kind = cursor.expect_ident("node kind")?;
     cursor.expect(&TokenKind::LParen, "`(`")?;
-    let (fields, closing) = parse_fields(cursor, true)?;
+    let (fields, closing) = parse_fields(cursor)?;
     Ok(Pattern {
         span: start.join(closing),
         kind: PatternKind::Node { kind, fields },
@@ -673,15 +673,9 @@ fn parse_pattern_list(
     Ok(items)
 }
 
-fn parse_fields(
-    cursor: &mut Cursor<'_>,
-    allow_empty: bool,
-) -> Result<(Vec<Field>, Span), ParseError> {
+fn parse_fields(cursor: &mut Cursor<'_>) -> Result<(Vec<Field>, Span), ParseError> {
     let mut fields = Vec::new();
     if cursor.at(&TokenKind::RParen) {
-        if !allow_empty {
-            return Err(cursor.error("field"));
-        }
         let closing = cursor.bump().span;
         return Ok((fields, closing));
     }

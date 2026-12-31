@@ -64,10 +64,12 @@ pub struct SelectorLiteral {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RegexLiteral {
     pub(crate) text: String,
-    pub(crate) span: Span,
 }
 
-/// A backtick snippet or a language-tagged snippet with its decoded body.
+/// A backtick snippet or a language-tagged snippet with its raw inner body.
+///
+/// Escapes and metavariable placeholders are validated by the tokenizer and preserved verbatim
+/// for the lowering pass.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SnippetLiteral {
     pub(crate) language: Option<SnippetLanguage>,

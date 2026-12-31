@@ -5,8 +5,8 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
-pub mod ast;
-pub mod render;
+mod ast;
+mod render;
 
 #[cfg(test)]
 mod tests;

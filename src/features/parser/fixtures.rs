@@ -1,4 +1,9 @@
-//! Representative rule and test fixtures taken from the v0.1.0 wiki examples.
+//! Rule and test fixtures adapted from the v0.1.0 wiki examples.
+//!
+//! Sources: `wiki/language/overview.md`, `wiki/examples/testing.md`,
+//! `wiki/examples/dependencies.md`, and `wiki/examples/repository-conventions.md`.
+//! Whitespace follows the published blocks; fixtures are parsed syntactically only because rule
+//! validation happens in a later layer.
 
 pub const NO_CONSOLE_LOG: &str = r#"rule no_console_log {
   title = "Disallow console.log",
@@ -373,10 +378,186 @@ pub const TEST_MULTI_FILE_OUTPUT: &str = r#"test no_console_log {
   invalid "reports each file" {
     file p"src/a.ts" = """console.log("a");""",
     file p"src/b.ts" = """console.log("b");""",
+    diagnostic(
+      message = "Use logger.info instead of console.log.",
+      severity = "warn",
+      path = p"src/a.ts",
+      start_line = 1,
+      start_column = 1,
+      fix_kind = "safe"
+    ),
+    diagnostic(
+      message = "Use logger.info instead of console.log.",
+      severity = "warn",
+      path = p"src/b.ts",
+      start_line = 1,
+      start_column = 1,
+      fix_kind = "safe"
+    ),
     output = [
       file p"src/a.ts" = """logger.info("a");""",
       file p"src/b.ts" = """logger.info("b");""",
     ],
+  },
+}
+"#;
+
+pub const SCHEMA_NAME_STRING: &str = r#"rule schema_name_string {
+  level = "error",
+  description = "Application objects declare a string name.",
+  languages = [json],
+  pattern jp"$" as $doc where {
+    ! $doc <: schema(file = p"schemas/app.schema.json"),
+    register_diagnostic(span = $doc, message = "Application name must be a string.")
+  }
+}
+"#;
+
+pub const TEST_DATA_PROFILE: &str = r#"test openapi_operation_summary {
+  valid "operation has summary" {
+    file p"api/openapi.yaml" = """openapi: 3.1.0
+paths:
+  /pets:
+    get:
+      summary: List pets
+""",
+  },
+
+  invalid "operation missing summary" {
+    file p"api/openapi.yaml" = """openapi: 3.1.0
+paths:
+  /pets:
+    get:
+      responses: {}
+""",
+    diagnostic(
+      message = "Add a summary to this operation.",
+      severity = "warn",
+      path = p"api/openapi.yaml"
+    ),
+  },
+}
+"#;
+
+pub const TEST_SCHEMA_SUPPORT_FILE: &str = r#"test schema_name_string {
+  invalid "name is not a string" {
+    file p"config/app.json" = """{ "name": 1 }""",
+    support file p"schemas/app.schema.json" = """{
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": { "name": { "type": "string" } },
+      "required": ["name"]
+    }""",
+    diagnostic(
+      message = "Application name must be a string.",
+      severity = "error",
+      path = p"config/app.json"
+    ),
+  },
+}
+"#;
+
+pub const TEST_MARKUP_HTML: &str = r#"test html_img_requires_alt {
+  invalid "image missing alt" {
+    path = p"src/page.html",
+    source = """<!DOCTYPE html><img src="logo.png">""",
+    diagnostic(
+      message = "Add an alt attribute to every image.",
+      severity = "warn",
+      path = p"src/page.html"
+    ),
+  },
+}
+"#;
+
+pub const TEST_FILES_RULE: &str = r#"test vertical_slicing_layout {
+  valid "feature file" {
+    path = p"src/features/billing/billing.component.tsx",
+  },
+
+  invalid "misplaced file" {
+    path = p"src/utils/helper.ts",
+    diagnostic(
+      path = p"src/utils/helper.ts",
+      message = "Move this file under src/features/ or src/shared/.",
+      severity = "warn"
+    ),
+  },
+}
+"#;
+
+pub const REPOSITORY_BASELINE: &str = r#"rule repository_baseline {
+  level = "error",
+  description = "Repositories provide agent guidance and vertical-slice roots.",
+  layout {
+    require p"AGENTS.md" message = "Add an AGENTS.md at the repository root.",
+    require p"src/features" message = "Add src/features/ for vertical slices.",
+    require p"src/shared" message = "Add src/shared/ for shared code."
+  }
+}
+"#;
+
+pub const TEST_LAYOUT_ENTRIES: &str = r#"test repository_baseline {
+  valid "baseline present" {
+    entries = [p"AGENTS.md", p"src/features", p"src/shared"],
+  },
+
+  invalid "missing shared root" {
+    entries = [p"AGENTS.md", p"src/features"],
+    diagnostic(
+      path = p"src/shared",
+      message = "Add src/shared/ for shared code.",
+      severity = "error"
+    ),
+  },
+}
+"#;
+
+pub const TEST_LAYOUT_PATH_NULL: &str = r#"test test_files_exist {
+  invalid "no test files" {
+    entries = [p"src/app.ts"],
+    diagnostic(
+      path = null,
+      message = "Add at least one test file.",
+      severity = "error"
+    ),
+  },
+}
+"#;
+
+pub const TEST_DEPENDENCY: &str = r#"test shared_no_feature_imports {
+  invalid "shared imports feature" {
+    file p"src/shared/http/client.ts" = """import { api } from "../../features/billing/api";""",
+    file p"src/features/billing/api.ts" = """export const api = {};""",
+    diagnostic(
+      message = "Shared code must not import feature code.",
+      severity = "warn",
+      path = p"src/shared/http/client.ts",
+      start_line = 1,
+      start_column = 1
+    ),
+  },
+
+  invalid "shared imports feature through alias" {
+    file p"src/shared/http/client.ts" = """import { api } from "@/features/billing/api";""",
+    file p"src/features/billing/api.ts" = """export const api = {};""",
+    diagnostic(
+      message = "Shared code must not import feature code.",
+      severity = "warn",
+      path = p"src/shared/http/client.ts",
+      start_line = 1,
+      start_column = 1
+    ),
+  },
+
+  valid "shared contract import is allowed" {
+    file p"src/shared/http/client.ts" = """import { Contract } from "@/features/shared-contract/types";""",
+    file p"src/features/shared-contract/types.ts" = """export interface Contract {}""",
+  },
+
+  valid "shared imports shared" {
+    file p"src/shared/http/client.ts" = """import { request } from "./request";""",
+    file p"src/shared/http/request.ts" = """export const request = {};""",
   },
 }
 "#;

@@ -1,3 +1,5 @@
+//! Deterministic indented-tree rendering of parsed rule and test ASTs.
+
 use std::fmt::Write as _;
 
 use crate::features::parser::ast::{
@@ -13,7 +15,7 @@ use crate::features::parser::test_ast::{
 use crate::shared::span::Span;
 
 /// Renders a parsed rule file as a deterministic indented tree.
-pub fn render_rule_file(file: &RuleFile) -> String {
+pub(super) fn render_rule_file(file: &RuleFile) -> String {
     let mut printer = Printer::new();
     printer.line(&format!("RuleFile {}", file.rule_id.name), file.span);
     printer.indented(|printer| {
@@ -26,7 +28,7 @@ pub fn render_rule_file(file: &RuleFile) -> String {
 }
 
 /// Renders a parsed test file as a deterministic indented tree.
-pub fn render_test_file(file: &TestFile) -> String {
+pub(super) fn render_test_file(file: &TestFile) -> String {
     let mut printer = Printer::new();
     printer.line(&format!("TestFile {}", file.rule_id.name), file.span);
     printer.indented(|printer| {
@@ -267,7 +269,7 @@ fn render_pattern(printer: &mut Printer, pattern: &Pattern) {
         PatternKind::Limit {
             pattern: inner,
             limit,
-        } => render_limit_pattern(printer, limit.span, inner, limit),
+        } => render_limit_pattern(printer, pattern.span, inner, limit),
         PatternKind::Rewrite {
             pattern: inner,
             replacement,
@@ -659,7 +661,7 @@ fn render_row(printer: &mut Printer, row: &ParameterRow) {
 fn template_text_label(text: &TemplateText) -> String {
     match text {
         TemplateText::String(literal) => format!("string {:?}", literal.value),
-        TemplateText::Text(TextLiteral { value, .. }) => format!("text {value:?}"),
+        TemplateText::Text(TextLiteral { value }) => format!("text {value:?}"),
         TemplateText::Param(param) => param_label(param),
     }
 }
@@ -692,7 +694,7 @@ fn file_content_label(content: &FileContent) -> String {
 fn scalar_value_label(value: &ScalarValue) -> String {
     match value {
         ScalarValue::String(literal) => format!("string {:?}", literal.value),
-        ScalarValue::Text(TextLiteral { value, .. }) => format!("text {value:?}"),
+        ScalarValue::Text(TextLiteral { value }) => format!("text {value:?}"),
         ScalarValue::Number(number) => format!("number {}", number_text(number)),
         ScalarValue::Bool(flag) => format!("bool {flag}"),
     }

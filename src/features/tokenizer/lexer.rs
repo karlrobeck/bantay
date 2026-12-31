@@ -441,42 +441,30 @@ impl<'a> Lexer<'a> {
 
     fn lex_snippet(&mut self, start: Position) -> Result<TokenKind, LexError> {
         self.bump_char();
-        let mut text = String::new();
+        let body_start = self.offset;
         loop {
             let Some(ch) = self.peek_char() else {
                 return Err(self.unterminated(start, Unterminated::Snippet));
             };
             match ch {
                 '`' => {
+                    let text = self.source[body_start..self.offset].to_owned();
                     self.bump_char();
                     return Ok(TokenKind::Snippet(text));
                 }
                 '\\' => {
                     self.bump_char();
-                    match self.peek_char() {
-                        Some('`') => {
-                            self.bump_char();
-                            text.push('`');
-                        }
-                        Some('$') => {
-                            self.bump_char();
-                            text.push('$');
-                        }
-                        Some('\\') => {
-                            self.bump_char();
-                            text.push('\\');
-                        }
-                        Some(other) => {
-                            self.bump_char();
-                            text.push('\\');
-                            text.push(other);
-                        }
-                        None => return Err(self.unterminated(start, Unterminated::Snippet)),
+                    if self.peek_char().is_none() {
+                        return Err(self.unterminated(start, Unterminated::Snippet));
                     }
+                    self.bump_char();
+                }
+                '$' => {
+                    let metavar_start = self.position();
+                    self.lex_metavar(metavar_start)?;
                 }
                 _ => {
                     self.bump_char();
-                    text.push(ch);
                 }
             }
         }
@@ -620,13 +608,14 @@ impl<'a> Lexer<'a> {
 
     fn lex_language_snippet_body(&mut self, start: Position) -> Result<String, LexError> {
         self.bump_char();
-        let mut text = String::new();
+        let body_start = self.offset;
         loop {
             let Some(ch) = self.peek_char() else {
                 return Err(self.unterminated(start, Unterminated::LanguageSnippet));
             };
             match ch {
                 '"' => {
+                    let text = self.source[body_start..self.offset].to_owned();
                     self.bump_char();
                     return Ok(text);
                 }
@@ -634,32 +623,21 @@ impl<'a> Lexer<'a> {
                 '\\' => {
                     self.bump_char();
                     match self.peek_char() {
-                        Some('"') => {
-                            self.bump_char();
-                            text.push('"');
-                        }
-                        Some('$') => {
-                            self.bump_char();
-                            text.push('$');
-                        }
-                        Some('\\') => {
-                            self.bump_char();
-                            text.push('\\');
-                        }
                         Some('\n' | '\r') => return Err(self.newline_error()),
-                        Some(other) => {
+                        Some(_) => {
                             self.bump_char();
-                            text.push('\\');
-                            text.push(other);
                         }
                         None => {
                             return Err(self.unterminated(start, Unterminated::LanguageSnippet));
                         }
                     }
                 }
+                '$' => {
+                    let metavar_start = self.position();
+                    self.lex_metavar(metavar_start)?;
+                }
                 _ => {
                     self.bump_char();
-                    text.push(ch);
                 }
             }
         }
@@ -690,6 +668,12 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    fn consume_ident_continue(&mut self) {
+        while matches!(self.peek_char(), Some(ch) if is_ident_continue(ch)) {
+            self.bump_char();
+        }
+    }
+
     fn lex_metavar(&mut self, start: Position) -> Result<TokenKind, LexError> {
         self.bump_char();
         let Some(next) = self.peek_char() else {
@@ -701,21 +685,20 @@ impl<'a> Lexer<'a> {
                 return Err(self.metavar_error(start));
             };
             if !is_ident_start(first) {
+                self.bump_char();
                 return Err(self.metavar_error(start));
             }
+            let name_start = self.offset;
             self.bump_char();
-            while let Some(ch) = self.peek_char() {
-                if is_ident_continue(ch) {
+            self.consume_ident_continue();
+            let name = self.source[name_start..self.offset].to_owned();
+            if name == "_" {
+                if self.peek_char() == Some('}') {
                     self.bump_char();
-                } else {
-                    break;
                 }
+                return Err(self.metavar_error(start));
             }
-            let name = self.source[start.offset..self.offset]
-                .strip_prefix("${")
-                .unwrap_or_default()
-                .to_owned();
-            if name == "_" || self.peek_char() != Some('}') {
+            if self.peek_char() != Some('}') {
                 return Err(self.metavar_error(start));
             }
             self.bump_char();
@@ -728,23 +711,21 @@ impl<'a> Lexer<'a> {
                 self.bump_char();
                 return Ok(TokenKind::SpreadMetavar);
             }
+            self.bump_char();
             return Err(self.metavar_error(start));
         }
         if is_ident_start(next) {
             let name_start = self.offset;
             self.bump_char();
-            while let Some(ch) = self.peek_char() {
-                if is_ident_continue(ch) {
-                    self.bump_char();
-                } else {
-                    break;
-                }
-            }
-            let name = &self.source[name_start..self.offset];
+            self.consume_ident_continue();
+            let name = self.source[name_start..self.offset].to_owned();
             if name == "_" {
                 return Ok(TokenKind::AnonMetavar);
             }
-            return Ok(TokenKind::Metavar(name.to_owned()));
+            return Ok(TokenKind::Metavar(name));
+        }
+        if is_ident_continue(next) {
+            self.consume_ident_continue();
         }
         Err(self.metavar_error(start))
     }
@@ -759,6 +740,11 @@ impl<'a> Lexer<'a> {
     fn lex_param(&mut self, start: Position) -> Result<TokenKind, LexError> {
         self.bump_char();
         if self.peek_char() != Some('{') {
+            if matches!(self.peek_char(), Some(ch) if is_ident_continue(ch)) {
+                self.consume_ident_continue();
+            } else if self.peek_char().is_some() {
+                self.bump_char();
+            }
             return Err(self.placeholder_error(start));
         }
         self.bump_char();
@@ -766,22 +752,27 @@ impl<'a> Lexer<'a> {
             return Err(self.placeholder_error(start));
         };
         if !is_ident_start(first) {
+            if is_ident_continue(first) {
+                self.consume_ident_continue();
+                if self.peek_char() == Some('}') {
+                    self.bump_char();
+                }
+            } else {
+                self.bump_char();
+            }
             return Err(self.placeholder_error(start));
         }
         let name_start = self.offset;
         self.bump_char();
-        while let Some(ch) = self.peek_char() {
-            if is_ident_continue(ch) {
-                self.bump_char();
-            } else {
-                break;
-            }
-        }
-        let name = &self.source[name_start..self.offset];
-        if self.peek_char() != Some('}') || keywords::is_reserved(name) {
+        self.consume_ident_continue();
+        let name = self.source[name_start..self.offset].to_owned();
+        if self.peek_char() != Some('}') {
             return Err(self.placeholder_error(start));
         }
         self.bump_char();
-        Ok(TokenKind::Param(name.to_owned()))
+        if keywords::is_reserved(&name) {
+            return Err(self.placeholder_error(start));
+        }
+        Ok(TokenKind::Param(name))
     }
 }

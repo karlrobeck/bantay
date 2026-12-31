@@ -101,79 +101,68 @@ fn parse_item(cursor: &mut Cursor<'_>, parameterized: bool) -> Result<TestItem, 
         TokenKind::Ident(word) => word.clone(),
         _ => return Err(cursor.error("fixture entry")),
     };
-    let accepted = matches!(
-        word.as_str(),
-        "language"
-            | "path"
-            | "source"
-            | "file"
-            | "support"
-            | "entries"
-            | "diagnostics"
-            | "diagnostic"
-            | "output"
-    ) || (parameterized && matches!(word.as_str(), "fixture" | "parameters"));
-    if !accepted {
-        return Err(cursor.error("fixture entry"));
-    }
-    cursor.bump();
     let kind = match word.as_str() {
         "language" => {
+            cursor.bump();
             cursor.expect(&TokenKind::Eq, "`=`")?;
             TestItemKind::Language(cursor.expect_ident("language identifier")?)
         }
         "path" => {
+            cursor.bump();
             cursor.expect(&TokenKind::Eq, "`=`")?;
             TestItemKind::Path(parse_template_path(cursor)?)
         }
         "source" => {
+            cursor.bump();
             cursor.expect(&TokenKind::Eq, "`=`")?;
             TestItemKind::Source(parse_template_text(cursor)?)
         }
         "file" => {
+            cursor.bump();
             let path = parse_template_path(cursor)?;
             let content = parse_file_content(cursor)?;
             TestItemKind::File { path, content }
         }
         "support" => {
+            cursor.bump();
             cursor.expect_word("file", "`file`")?;
             let path = parse_template_path(cursor)?;
             let content = parse_file_content(cursor)?;
             TestItemKind::SupportFile { path, content }
         }
         "entries" => {
+            cursor.bump();
             cursor.expect(&TokenKind::Eq, "`=`")?;
             TestItemKind::Entries(parse_entries(cursor)?)
         }
         "diagnostics" => {
+            cursor.bump();
             cursor.expect(&TokenKind::Eq, "`=`")?;
             TestItemKind::Diagnostics(parse_template_int(cursor)?)
         }
         "diagnostic" => {
+            cursor.bump();
             cursor.expect(&TokenKind::LParen, "`(`")?;
-            let (args, closing) = parse_diagnostic_args(cursor)?;
-            TestItemKind::Diagnostic(DiagnosticAssertion {
-                args,
-                span: Span::new(start.start, closing.end),
-            })
+            let args = parse_diagnostic_args(cursor)?;
+            TestItemKind::Diagnostic(DiagnosticAssertion { args })
         }
         "output" => {
+            cursor.bump();
             cursor.expect(&TokenKind::Eq, "`=`")?;
             if cursor.at(&TokenKind::LBracket) {
-                let (files, span) = parse_output_map(cursor)?;
-                let _ = span;
-                TestItemKind::OutputMap(files)
+                TestItemKind::OutputMap(parse_output_map(cursor)?)
             } else {
                 TestItemKind::OutputText(parse_template_text(cursor)?)
             }
         }
         "fixture" if parameterized => {
+            cursor.bump();
             cursor.expect(&TokenKind::Eq, "`=`")?;
             TestItemKind::Fixture(cursor.expect_path_pattern("concrete path")?)
         }
         "parameters" if parameterized => {
-            let (rows, _closing) = parse_parameters(cursor)?;
-            TestItemKind::Parameters(rows)
+            cursor.bump();
+            TestItemKind::Parameters(parse_parameters(cursor)?)
         }
         _ => return Err(cursor.error("fixture entry")),
     };
@@ -209,8 +198,8 @@ fn parse_template_text(cursor: &mut Cursor<'_>) -> Result<TemplateText, ParseErr
     }
     if let TokenKind::Text(value) = &cursor.peek().kind {
         let value = value.clone();
-        let span = cursor.bump().span;
-        return Ok(TemplateText::Text(TextLiteral { value, span }));
+        cursor.bump();
+        return Ok(TemplateText::Text(TextLiteral { value }));
     }
     if matches!(cursor.peek().kind, TokenKind::Param(_)) {
         return Ok(TemplateText::Param(expect_param(cursor, "template text")?));
@@ -259,8 +248,8 @@ fn parse_entries(cursor: &mut Cursor<'_>) -> Result<Vec<TemplatePath>, ParseErro
     Ok(items)
 }
 
-fn parse_output_map(cursor: &mut Cursor<'_>) -> Result<(Vec<FileOutput>, Span), ParseError> {
-    let open = cursor.expect(&TokenKind::LBracket, "`[`")?;
+fn parse_output_map(cursor: &mut Cursor<'_>) -> Result<Vec<FileOutput>, ParseError> {
+    cursor.expect(&TokenKind::LBracket, "`[`")?;
     let mut files = Vec::new();
     loop {
         if cursor.at(&TokenKind::RBracket) {
@@ -280,13 +269,11 @@ fn parse_output_map(cursor: &mut Cursor<'_>) -> Result<(Vec<FileOutput>, Span), 
             break;
         }
     }
-    let closing = cursor.expect(&TokenKind::RBracket, "`]`")?;
-    Ok((files, Span::new(open.start, closing.end)))
+    cursor.expect(&TokenKind::RBracket, "`]`")?;
+    Ok(files)
 }
 
-fn parse_diagnostic_args(
-    cursor: &mut Cursor<'_>,
-) -> Result<(Vec<DiagnosticArg>, Span), ParseError> {
+fn parse_diagnostic_args(cursor: &mut Cursor<'_>) -> Result<Vec<DiagnosticArg>, ParseError> {
     if cursor.at(&TokenKind::RParen) {
         return Err(cursor.error("diagnostic argument"));
     }
@@ -327,11 +314,11 @@ fn parse_diagnostic_args(
             break;
         }
     }
-    let closing = cursor.expect(&TokenKind::RParen, "`)`")?;
-    Ok((args, closing))
+    cursor.expect(&TokenKind::RParen, "`)`")?;
+    Ok(args)
 }
 
-fn parse_parameters(cursor: &mut Cursor<'_>) -> Result<(Vec<ParameterRow>, Span), ParseError> {
+fn parse_parameters(cursor: &mut Cursor<'_>) -> Result<Vec<ParameterRow>, ParseError> {
     cursor.expect(&TokenKind::LBrace, "`{`")?;
     let mut rows = Vec::new();
     loop {
@@ -369,8 +356,8 @@ fn parse_parameters(cursor: &mut Cursor<'_>) -> Result<(Vec<ParameterRow>, Span)
             break;
         }
     }
-    let closing = cursor.expect(&TokenKind::RBrace, "`}`")?;
-    Ok((rows, closing))
+    cursor.expect(&TokenKind::RBrace, "`}`")?;
+    Ok(rows)
 }
 
 fn parse_scalar_value(cursor: &mut Cursor<'_>) -> Result<ScalarValue, ParseError> {
@@ -379,8 +366,8 @@ fn parse_scalar_value(cursor: &mut Cursor<'_>) -> Result<ScalarValue, ParseError
     }
     if let TokenKind::Text(value) = &cursor.peek().kind {
         let value = value.clone();
-        let span = cursor.bump().span;
-        return Ok(ScalarValue::Text(TextLiteral { value, span }));
+        cursor.bump();
+        return Ok(ScalarValue::Text(TextLiteral { value }));
     }
     if matches!(cursor.peek().kind, TokenKind::Number(_)) {
         return Ok(ScalarValue::Number(cursor.expect_number("scalar value")?));

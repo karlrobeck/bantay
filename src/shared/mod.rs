@@ -1,2 +1,3 @@
-pub mod diagnostic;
+//! Infrastructure shared across feature slices.
+
 pub mod span;
