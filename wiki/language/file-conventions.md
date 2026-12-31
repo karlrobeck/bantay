@@ -48,7 +48,8 @@ Rules for path patterns:
 - A pattern is matched against the **entire** repository-relative path.
 - Pattern text cannot be empty, and cannot contain a leading or trailing `/`, empty segments (`//`),
   or `.` / `..` segments.
-- Capture names match `[a-z_][a-z0-9_]*` and bind metavariables of the same name (`$name`).
+- Capture names match `[a-z_][a-z0-9_]*`, must not be reserved keywords, and bind metavariables of
+  the same name (`$name`).
 - A capture never crosses `/` or `.`, so `{feature}` in `{feature}.{type}.{ext}` matches exactly
   one dot-delimited component of the file name.
 - Repeating a capture name is a **backreference**: the later occurrence must match the same text.
@@ -81,7 +82,8 @@ rule <rule_id> {
   violations with a negated condition, followed by `register_diagnostic`.
 - Report with `register_diagnostic(path = $filename, message = "...")`, or a `p"..."` path literal
   for the target. `severity` is optional and defaults to the rule's effective level.
-- `fix_kind` and `=>` are invalid in file rules. `languages` metadata is invalid on file rules.
+- `fix_kind` and `=>` are invalid in file rules. `languages`, `profile`, and `resolve_refs` metadata
+  are invalid on file rules.
 
 ### Vertical slicing layout
 
@@ -197,7 +199,8 @@ rule <rule_id> {
 - Concrete required paths (such as `AGENTS.md` or `src/features`) report a path diagnostic targeted
   at that path. Requirements using wildcards are reported at the repository level.
 - `require` accepts globs and alternations but not captures.
-- Layout rules have no `where` block, no `languages`, and no fixes.
+- Layout rules have no `where` block, no `languages`/`profile`/`resolve_refs`, and no fixes. Layout
+  rules never call `register_diagnostic`; unmatched `require` items report automatically.
 
 Required root documentation:
 

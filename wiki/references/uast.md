@@ -66,8 +66,10 @@ Every node is a JSON-compatible object:
   from the start of the line).
 - `language` (string, required): one of the supported language IDs (`rust`, `typescript`,
   `javascript`, `json`, `yaml`, `toml`, `xml`, `html`); inherited by every node from the file.
-- `native_kind` (string, optional): the source parser's node kind. It is implementation-defined,
-  informational, and not a matchable field on core nodes. Rules must not depend on its value.
+- `native_kind` (string, optional): the source parser's node kind. On the node envelope it is
+  implementation-defined metadata and is **not** a matchable field on core nodes; rules should not
+  depend on it. The `unknown` node kind additionally exposes `native_kind` and `text` as ordinary
+  matchable fields; their values are implementation-defined and unstable.
 
 **Code root node.** Every code file lowers to a single `program` node:
 
@@ -95,9 +97,25 @@ tree (`comment` with `kind` and `text`) so XPath can select them; they are also 
 **Unknown construct.** Any source construct not covered by the catalogue lowers to:
 
 - `unknown`: `native_kind: string`, `text: string` (raw source text), `children: list<node>`.
+  These three are fields of the `unknown` node (unlike the optional envelope `native_kind` metadata),
+  so node patterns can match them:
 
-Rules may match `unknown` by `native_kind` or `text` (including with regex), but its shape can
-change between parser updates.
+```json
+{
+  "kind": "unknown",
+  "fields": {
+    "native_kind": "macro_rules!",
+    "text": "macro_rules! m { ... }",
+    "children": []
+  },
+  "span": { "start": { "byte": 0, "line": 1, "column": 1 }, "end": { "byte": 23, "line": 1, "column": 24 } },
+  "language": "rust",
+  "native_kind": "macro_definition"
+}
+```
+
+Rules may match `unknown` by its `native_kind` or `text` fields (including with regex), but their
+values and the node shape can change between parser updates.
 
 **Field notation.** In this page, `name: type` describes a field. `node` means any node kind,
 `list<kind>` a list of that kind, `string`/`number`/`boolean`/`null` primitives, and `X | null` an
@@ -173,8 +191,9 @@ Its per-language syntax mapping is documented in the
 - `if_expression`: `test: node`, `consequent: node`, `alternate: node | null`. Covers `if`
   statements/expressions, `else if` chains, and TypeScript ternary expressions.
 - `match_expression`: `subject: node`, `arms: list<match_arm>`.
-- `match_arm`: `pattern: node` (a pattern node), `guard: node | null`, `body: node`,
-  `fallthrough: boolean`.
+- `match_arm`: `pattern: node` (a pattern node; TypeScript literal `case` expressions lower to
+  `literal_pattern` and `default` lowers to `wildcard_pattern`), `guard: node | null`,
+  `body: node`, `fallthrough: boolean`.
 - `loop_statement`: `kind: "for" | "for_in" | "for_of" | "while" | "do_while" | "loop"`,
   `init: node | null`, `test: node | null`, `update: node | null`, `pattern: node | null`,
   `iterable: node | null`, `body: block`.
@@ -295,7 +314,8 @@ function greet(name: string): string {
 ```
 
 Both files lower to `function_definition` nodes with the same `name`, `parameters`, and
-`return_type` fields. Abbreviated UAST for the Rust file (spans and `native_kind` omitted):
+`return_type` fields. Abbreviated UAST for the Rust file (spans, `native_kind`, and inherited
+per-node envelope `language` omitted; root `fields.language` is shown):
 
 ```json
 {
@@ -397,7 +417,7 @@ Abbreviated UAST for the TypeScript file:
                       "kind": "template_string",
                       "fields": {
                         "parts": [
-                          { "kind": "literal", "fields": { "kind": "string", "value": "\"hi \"" } },
+                          { "kind": "literal", "fields": { "kind": "string", "value": "hi " } },
                           { "kind": "identifier", "fields": { "name": "name" } }
                         ]
                       }
@@ -431,7 +451,9 @@ Data nodes represent values; formatting, comments, and syntactic styles are pres
 `raw` text, and `native_kind`.
 
 - `mapping`: `entries: list<entry>`. Preserves source order and duplicate keys in the raw tree.
-- `entry`: `key: scalar`, `value: node`. The `key` of a mapping entry is always a `scalar`.
+- `entry`: `key: node`, `value: node`. Keys are normally `scalar` nodes; YAML complex keys lower
+  to `unknown` key nodes. Node patterns that require scalar keys use
+  `entry(key = scalar(value = ...))`.
 - `sequence`: `items: list<node>`.
 - `scalar`: `kind: "string" | "integer" | "float" | "boolean" | "null" | "date" | "time" | "datetime"`,
   `value: string` (decoded value text), `raw: string` (exact source spelling). String `value` is
@@ -444,11 +466,17 @@ Data nodes represent values; formatting, comments, and syntactic styles are pres
 **Raw tree versus data view.** The UAST is the raw tree: YAML anchors, aliases, and merge keys
 (`<<`) stay as written, duplicate keys remain as separate `entry` nodes, TOML tables and dotted keys
 keep their written structure, and `$ref` mappings stay as ordinary entries. Selectors (`jp"..."`)
-evaluate a **data view** built from the raw tree:
+traverse a **data view** built from the raw tree:
 
-- YAML anchors and aliases are expanded, and merge keys (`<<: *anchor` or a sequence of aliases)
-  merge the referenced mapping entries into the receiving mapping. Later explicit keys win over
-  merged keys, matching YAML merge-key semantics.
+- Every data-view node is backed by a raw UAST node at its source location. Selector results are
+  those backing raw UAST nodes (with their raw spans and raw fields). Node patterns and conditions
+  applied to a selector-bound value therefore inspect its raw fields; resolved aliases, merge keys,
+  and `$ref`s bind the raw target node.
+- YAML anchors and aliases are expanded, and merge keys (`<<`, or `!!merge`, whose value may be a
+  mapping node or a sequence of mapping nodes) merge the referenced mapping entries into the
+  receiving mapping. Explicit keys in the receiving mapping override merged keys regardless of
+  position; for a sequence of merged mappings, earlier mappings override later ones. A quoted
+  `'<<'` is an ordinary string key, not a merge key.
 - TOML tables, inline tables, and dotted keys flatten into nested `mapping` nodes; arrays of tables
   become `sequence` nodes of `mapping`; inline tables are `mapping` nodes.
 - Duplicate keys are preserved as separate entries in the raw tree. JSON and YAML duplicate keys
@@ -459,8 +487,9 @@ evaluate a **data view** built from the raw tree:
   [Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles)).
 - YAML multi-document files keep one root value node per document in `document.body`; selectors and
   top-level document patterns are evaluated once per document root value.
-- Syntax errors produce parse diagnostics at the offending node/span. A malformed document is not
-  evaluated by pattern rules; file and layout rules still apply.
+- Syntax errors produce parse diagnostics at the offending node/span. A malformed JSON, YAML, TOML,
+  or XML document is not evaluated by pattern rules; file and layout rules still apply. HTML5 is
+  parsed with error recovery: parse errors are reported, but the recovered tree is still evaluated.
 
 Example JSON document:
 
@@ -468,7 +497,8 @@ Example JSON document:
 {"name": "bantay", "tags": ["lint"], "replicas": 2, "enabled": true}
 ```
 
-Abbreviated UAST (`span` and `native_kind` omitted):
+Abbreviated UAST (`span`, `native_kind`, and inherited envelope `language` omitted; root
+`fields.language` is shown):
 
 ```json
 {
@@ -534,9 +564,11 @@ service:
   <<: *defaults
 ```
 
-In the raw UAST, `defaults` is a `mapping` with `anchor = "defaults"`, and `service` has two entries:
-`<<` with an `alias(name = "defaults")` value and no others. In the data view, `$.service.image` is
-the scalar `nginx:1.27`. A node pattern can still inspect the raw alias:
+In the raw UAST, the root mapping has two entries (`defaults` and `service`): `defaults` is a
+`mapping` with `anchor = "defaults"`, and `service` has one entry, `<<`, with an
+`alias(name = "defaults")` value. In the data view, `$.service.image` is the scalar `nginx:1.27`, and
+its selector result is the backing raw scalar node under `defaults`. A node pattern can still inspect
+the raw alias:
 `mapping(entries = some { entry(key = scalar(value = "<<"), value = alias(name = "defaults")) })`.
 
 TOML tables and dotted keys use the same data nodes in the data view. For example, in
@@ -557,19 +589,24 @@ nodes with `native_kind` recording the table form.
 
 Markup nodes are shared by XML and HTML. Parser semantics differ (XML is strict and
 namespace-aware; HTML uses the HTML5 tree construction algorithm with implied elements, void
-elements, and raw-text elements), but both lower to the same node kinds.
+elements, raw-text elements, and SVG/MathML foreign-content rules), but both lower to the same node
+kinds.
 
-- `element`: `name: string` (qualified name as written), `local_name: string`,
-  `namespace: string | null` (resolved namespace URI), `attributes: list<attribute>`,
-  `children: list<node>`, `implied: boolean`, `void: boolean`.
-  - `implied` is `true` when the HTML parser inserted the element (`html`, `head`, `body`, omitted
-    optional tags); always `false` for XML.
-  - `void` is `true` for HTML void elements (`area`, `base`, `br`, `col`, `embed`, `hr`, `img`,
-    `input`, `link`, `meta`, `source`, `track`, `wbr`); never true for XML elements.
-- `attribute`: `name: string` (as written), `local_name: string`, `namespace: string | null`,
-  `value: node | null`. `value` is a `text` node or `null` for a valueless HTML attribute.
-  Namespace declarations (`xmlns`, `xmlns:prefix`) are ordinary attributes; namespace resolution is
-  reflected in `element.namespace` / `attribute.namespace`.
+- `element`: `name: string` (qualified name: source spelling in XML; parser-normalized lowercase
+  qualified name in the HTML namespace), `local_name: string`, `namespace: string | null` (resolved
+  namespace URI), `attributes: list<attribute>`, `children: list<node>`, `implied: boolean`,
+  `void: boolean`.
+  - `implied` is `true` when the HTML parser inserted the element because its start tag was omitted
+    (`html`, `head`, `body`, `tbody`, and other optional start tags); elements whose end tag was
+    omitted are explicit elements with `implied = false`. Always `false` for XML.
+  - `void` is `true` for HTML void elements in the HTML namespace (`area`, `base`, `br`, `col`,
+    `embed`, `hr`, `img`, `input`, `link`, `meta`, `source`, `track`, `wbr`); never true for XML
+    elements. Foreign-content elements (SVG/MathML) follow HTML5 foreign-content rules.
+- `attribute`: `name: string` (source spelling in XML; parser-normalized name in the HTML namespace,
+  with canonical case adjustments in foreign content), `local_name: string`,
+  `namespace: string | null`, `value: node | null`. `value` is a `text` node or `null` for a
+  valueless HTML attribute. Namespace declarations (`xmlns`, `xmlns:prefix`) are ordinary attributes;
+  namespace resolution is reflected in `element.namespace` / `attribute.namespace`.
 - `text`: `text: string` (decoded text), `raw: string` (source spelling including entities and
   CDATA markers), `kind: "text" | "cdata" | "raw_text"`. `raw_text` is used for HTML `script`/
   `style` content.
@@ -586,7 +623,8 @@ Example XML:
 </service>
 ```
 
-Abbreviated UAST for the root element (`span` and `native_kind` omitted):
+Abbreviated UAST for the root element (`span`, `native_kind`, and inherited envelope `language`
+omitted):
 
 ```json
 {
@@ -639,11 +677,14 @@ HTML and XML have separate parsers even though they share markup nodes and XPath
 | Comments in data files | `comment` nodes in `document.comments` |
 | XML element / attribute / text / CDATA / comment / PI / doctype | `element` / `attribute` / `text` / `text(kind = "cdata")` / `comment` / `processing_instruction` / `doctype` |
 | XML namespace declarations and prefixes | Resolved into `namespace` and `local_name`; raw qualified names kept in `name` |
-| HTML implied elements and optional tags | `element` with `implied = true` |
-| HTML void elements | `element` with `void = true`, empty `children` |
+| HTML omitted start tags (implied elements) | `element` with `implied = true` |
+| HTML omitted end tags | Explicit element with `implied = false` |
+| HTML void elements (HTML namespace) | `element` with `void = true`, empty `children` |
 | HTML raw-text elements (`script`, `style`) | `text(kind = "raw_text")` child |
-| HTML case-insensitive tag/attribute names | Lowercased in `name`/`local_name` (`name` is the parser-normalized name) |
-| HTML parser recovery errors / XML well-formedness errors | Parse diagnostics at offending spans; malformed markup is not evaluated by rules |
+| HTML tag/attribute name normalization | HTML-namespace names lowercased in `name`/`local_name`; foreign-content names keep HTML5 canonical case adjustments |
+| HTML CDATA sections | Recognized only in SVG/MathML foreign content (`text(kind = "cdata")`); in HTML content treated as a bogus comment/parse error |
+| HTML parser recovery errors | Parse diagnostics at offending spans; recovered tree is still evaluated by rules |
+| XML well-formedness errors | Parse diagnostics at offending spans; malformed XML is not evaluated by rules |
 | Unsupported or unknown construct | `unknown` with `native_kind`, `text`, lowered `children` |
 
 ## Using UAST in rules
@@ -654,25 +695,28 @@ HTML and XML have separate parsers even though they share markup nodes and XPath
 - A node pattern may omit fields it does not constrain; omitted fields match anything.
 - Snippets are lowered with the same rules, so they match the UAST nodes produced by source files.
   Snippets exist only for code rules; data and markup rules use selectors and node patterns.
-- `unknown` nodes expose `native_kind`, `text`, and `children` for escape-hatch rules. Regexes on
-  `text` are the supported way to inspect opaque constructs such as macro arguments.
+- `unknown` nodes expose `native_kind`, `text`, and `children` as matchable fields for escape-hatch
+  rules. Regexes on `text` are the supported way to inspect opaque constructs such as macro
+  arguments. The optional envelope `native_kind` on other nodes is informational metadata only.
 - Rules that depend on extension kinds are language-specific and should list the matching language
   in `languages` metadata.
 - Document rules match their top-level pattern against the document subject, not every node:
   each YAML document root value (or the single root value for JSON/TOML) for data, and the
   `document` node for markup. `$document` is the file's root `document` node.
-- Selector literals (`jp"..."`, `xp"..."`) return UAST nodes with spans in the raw tree; `$ref`
-  resolution for `jp"..."` depends on `resolve_refs = true`, and schema validation is user-wired
-  through `schema(file = p"...")` (see [Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles)).
+- Selector literals (`jp"..."`, `xp"..."`) traverse the data view (for data) or the markup tree and
+  return backing raw UAST nodes with spans. Conditions and node patterns on a selector-bound value
+  inspect raw fields; `$ref` resolution for `jp"..."` depends on `resolve_refs = true`, and schema
+  validation is user-wired through `schema(file = p"...", dialect = ...)` (see
+  [Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles)).
 
 ## Versioning
 
 - UAST version 0.2 is part of the bantay v0.1.0 language contract. UAST 0.2 adds the Document UAST
   (data and markup families) on top of the UAST 0.1 code catalogue; the code node kinds and fields
   are unchanged.
-- Node kinds and fields are stable within v0.1.0. Additive fields or kinds may be introduced in a
-  minor release before 1.0; breaking changes to a core node kind or field bump the minor version
-  per the project versioning policy.
+- Node kinds and fields are stable within v0.1.0. Additive fields or kinds are non-breaking and may
+  be introduced in a patch release before 1.0; breaking changes to a core node kind or field bump
+  the minor version per the project versioning policy.
 - `native_kind` values and `unknown` shapes are implementation-defined and may change in patch
   releases without notice.
 - Extension kinds are versioned with the core catalogue. Renaming or removing one follows the same

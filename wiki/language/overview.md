@@ -31,8 +31,8 @@ A `pattern` rule belongs to one **language family**:
 | markup | `xml`, `html` | `xp"..."` XPath selectors, Document UAST node patterns |
 
 Mixing families in one rule is a validation error. Document rules (data and markup) are
-diagnostics-only in v0.1.0. File and layout rules use path patterns (`p"..."`) with captures, globs,
-and backreferences.
+diagnostics-only in v0.1.0. File rules use path patterns (`p"..."`) with captures, globs, and
+backreferences; layout `require` items accept globs and alternations only (no captures).
 
 ## Minimal examples
 
@@ -108,12 +108,14 @@ Profiles identify well-known documents layered over JSON/YAML that custom rules 
 detected per document.
 
 Profiles only detect and gate in v0.1.0; bantay does not bundle schemas or rulesets. Validate with
-repository-local JSON Schema files using `schema(file = p"...")` in a rule or `[[schemas]]` in
-`bantay.toml`. `resolve_refs = true` resolves `$ref` mappings in the data view (internal JSON
-Pointers and repo-relative files). See
+repository-local JSON Schema files (dialects 2020-12, draft-07, and draft-04) using
+`schema(file = p"...")` in a rule or `[[schemas]]` in `bantay.toml`. `resolve_refs = true` resolves
+`$ref` mappings in the data view (internal JSON Pointers and repo-relative files). See
 [Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles) for detection rules and
-schema wiring, and [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats)
-for selector dialects (`jp"..."`, `xp"..."`) and parser behavior.
+schema wiring, [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats)
+for selector dialects (`jp"..."`, `xp"..."`) and parser behavior, and
+[External references](https://github.com/karlrobeck/bantay/wiki/External-References) for the
+specifications the language is grounded in.
 
 ## How evaluation works
 

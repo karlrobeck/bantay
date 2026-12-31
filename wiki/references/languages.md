@@ -49,7 +49,7 @@ syntax minus type-only syntax; cells calling out differences are explicit.
 | Function expression | — (closures only) | `const f = function (...) { ... }` | Same | `function_definition` | `style = "expression"` |
 | Methods, `get`/`set`, `constructor` | `fn name(&self, ...)` in impl/trait | `name(...) { ... }` in class/object; `get x()`, `set x(v)`, `constructor(...)` | Same | `function_definition` | `style = "method"`; getter/setter/constructor names are recorded in `name` |
 | Closure / arrow function | `\|x\| expr`, `move \|x\| { ... }`, `async \|x\| ...` | `(x) => expr`, `async x => { ... }` | Same | `lambda_expression` | `parameters`, `body`, `async`, `return_type`; Rust `move` is not represented |
-| Parameter / receiver | `x: T`, `mut x: T`, `&self`, `self: Box<Self>`, `...` (variadic not in Rust) | `x: T`, `x?: T`, `x = v`, `...rest` | `x`, `x = v`, `...rest` | `parameter` | `pattern`, `type`, `default`, `variadic`, `mutable`, `receiver` |
+| Parameter / receiver | `x: T`, `mut x: T`, `&self`, `self: Box<Self>`, C-variadic `...` (only in `extern "C"`/`extern "C-unwind"` declarations and definitions) | `x: T`, `x?: T`, `x = v`, `...rest` | `x`, `x = v`, `...rest` | `parameter` | `pattern`, `type`, `default`, `variadic`, `mutable`, `receiver`; Rust C-variadic parameters are modeled by `parameter.variadic` |
 | `class` | — | `class Name extends Base implements I { ... }` | Same | `class_definition` | `name`, `extends`, `implements`, `type_parameters`, `body`, `attributes`, `visibility` |
 | `interface` / `trait` | `trait Name: Super { ... }` | `interface Name extends A, B { ... }` | — | `interface_definition` | Rust supertraits and TS `extends` both populate the `extends` list |
 | `struct` | `struct Name<T> { field: T }` | — (object type literal → `object_type`) | — | `struct_definition` | `fields` is a list of `field_definition` |
@@ -57,7 +57,7 @@ syntax minus type-only syntax; cells calling out differences are explicit.
 | Enum member | `A`, `B(T)`, `B { x: T }` | `A`, `B = 1` | — | `enum_member` | `name`, `value`, `attributes` |
 | `type` alias | `type Name = T;` | `type Name = T;` | — | `type_alias` | `name`, `type_parameters`, `type`, `attributes`, `visibility` |
 | `mod` / `namespace` | `mod name { ... }` | `namespace Name { ... }` | — | `module_definition` | `name`, `body` (`null` for external Rust modules), `visibility` |
-| `let` / `const` / `var` / `static` | `let x: T = v;`, `let mut x`, `const X`, `static Y` | `let x: T = v;`, `const X = v;`, `var y = v;` | Same as TS without types | `variable_declaration` | `pattern`, `type`, `value`, `kind` (`let`/`const`/`var`/`static`), `mutable`, `attributes`, `visibility` |
+| `let` / `const` / `var` / `static` | `let x: T = v;`, `let mut x`, `const X`, `static Y` | `let x: T = v;`, `const X = v;`, `var y = v;`, `using x = v;`, `await using x = v;` | Same as TS without types | `variable_declaration` | `pattern`, `type`, `value`, `kind` (`let`/`const`/`var`/`static`), `mutable`, `attributes`, `visibility`; TS/JS `using`/`await using` declarations are a coverage gap (`unknown`) |
 | Struct/class field | `field: T` | `field: T = v`, `private readonly field: T` | `field = v` | `field_definition` | `name`, `type`, `value`, `attributes`, `visibility`; TS `readonly`/`static`/`abstract` are dropped |
 | `use` / `import` | `use path::{a, b as c, *};` | `import x from "m"`, `import { a as b } from "m"`, `import * as ns from "m"`, `import type { T } from "m"` | Same, no `import type` | `import_statement` | `source` string, `specifiers` list of `import_specifier`, `type_only`; `require()` stays `call_expression` |
 | Import specifier | `a`, `b as c`, `*`, `self` | default/named/namespace binding | Same | `import_specifier` | `name`, `alias` (`null` when unaliased) |
@@ -69,7 +69,7 @@ syntax minus type-only syntax; cells calling out differences are explicit.
 
 | Construct / keywords | Rust | TypeScript | JavaScript | UAST | Notes |
 | --- | --- | --- | --- | --- | --- |
-| Primitive / keyword type | `i32`, `bool`, `&str` | `string`, `number`, `boolean`, `any`, `unknown`, `void`, `never`, `object`, `bigint`, `symbol` | — | `type_reference` | `name` is the type text as written; keyword types use the same kind |
+| Primitive / keyword type | `i32`, `bool`, `&str` | `string`, `number`, `boolean`, `any`, `unknown`, `void`, `never`, `object`, `bigint`, `symbol`, `null`, `undefined`, `this` (type position) | — | `type_reference` | `name` is the type text as written; keyword types use the same kind; type-level `this` is an approximation |
 | Named / generic type | `Vec<T>`, `std::option::Option<T>` | `Array<T>`, `Record<K, V>`, `Foo.Bar<T>` | — | `type_reference` | `name` holds the name/path, `type_arguments` the generic arguments |
 | Reference / array / slice type | `&T`, `&mut T`, `[T; N]`, `&[T]` | `T[]`, `readonly T[]` | — | `type_reference` | Approximated with raw type text; reference/array structure is a coverage gap |
 | Union type | — (enums are separate) | `A \| B` | — | `union_type` | `members` list |
@@ -80,7 +80,8 @@ syntax minus type-only syntax; cells calling out differences are explicit.
 | Tuple type | `(A, B)` | `[A, B]` | — | `tuple_type` | `elements` list |
 | Type parameter | `<T: Bound = Default>` | `<T extends Bound = Default>` | — | `type_parameter` | `name`, `bounds`, `default` |
 | `as` assertion / cast | `expr as T` | `expr as T`; `expr as const` | — | `cast_expression` (Rust), `type_assertion` (TS) | `expression`, `type`; `as const` is a gap |
-| Type-only operators | `impl Trait`, `dyn Trait` | `keyof T`, `typeof x` (type position), `infer T`, `T[K]`, conditional/mapped types | — | `unknown` (coverage gap) | See [Coverage gaps](#coverage-gaps) |
+| Type-only operators (Rust) | `impl Trait`, `dyn Trait` | — | — | `type_reference` (approximation) | Raw type text is approximated; structure is a coverage gap |
+| Type-only operators (TypeScript) | — | `keyof T`, `typeof x` (type position), `infer T`, `T[K]`, conditional/mapped types | — | `unknown` (coverage gap) | See [Coverage gaps](#coverage-gaps) |
 
 ### Statements and expressions
 
@@ -92,27 +93,27 @@ syntax minus type-only syntax; cells calling out differences are explicit.
 | `return` | `return expr;` (tail expression is an expression statement) | `return expr;` | Same | `return_statement` | `value` (`null` for bare `return`) |
 | `if` / `else` / ternary | `if cond { ... } else if ... else { ... }` | `if (cond) { ... } else { ... }`, `c ? a : b` | Same | `if_expression` | `test`, `consequent`, `alternate`; ternary branches are expressions |
 | `match` / `switch` | `match subject { pat if guard => body, ... }` | `switch (subject) { case X: ...; default: ... }` | Same | `match_expression` | `subject`, `arms` list of `match_arm` |
-| Match / switch arm | `pattern if guard => body` | `case expr: body` / `default: body` | Same | `match_arm` | `pattern`, `guard`, `body`, `fallthrough`; TS non-literal case expressions are a gap |
-| Loops | `loop { }`, `while cond { }`, `for p in iter { }` | `for (init; test; update)`, `for (x of it)`, `for (k in obj)`, `while`, `do ... while` | Same | `loop_statement` | `kind` = `loop`/`while`/`for`/`for_of`/`for_in`/`do_while`; `init`, `test`, `update`, `pattern`, `iterable`, `body` |
+| Match / switch arm | `pattern if guard => body` | `case expr: body` / `default: body` | Same | `match_arm` | `pattern`, `guard`, `body`, `fallthrough`; TS literal `case` lowers to `literal_pattern`, `default` to `wildcard_pattern`; non-literal case expressions are a gap |
+| Loops | `loop { }`, `while cond { }`, `for p in iter { }` | `for (init; test; update)`, `for (x of it)`, `for (k in obj)`, `while`, `do ... while`, `for await (... of ...)` | Same | `loop_statement` | `kind` = `loop`/`while`/`for`/`for_of`/`for_in`/`do_while`; `init`, `test`, `update`, `pattern`, `iterable`, `body`; TS/JS `for await...of` has no async marker and is a coverage gap |
 | `break` / `continue` | `break 'label`, `continue 'label` | `break label;`, `continue label;` | Same | `break_statement`, `continue_statement` | `label` is an `identifier` or `null` |
 | `try` / `catch` / `finally` | — (`?` is `try_expression`) | `try { } catch (e) { } finally { }` | Same | `try_statement`, `catch_clause` | `body`, `handler` (`parameter`, `body`), `finalizer` |
 | `throw` | — (`panic!` stays a macro invocation) | `throw expr;` | Same | `throw_statement` | `value` |
 | `?` operator | `expr?` | — | — | `try_expression` | `expression` |
 | Assignment | `x = y`, `x += y` | `x = y`, `x += y`, `x ??= y` | Same | `assignment` | `left`, `operator`, `right` |
-| Identifier | `name`, `self`, `super` | `name`, `this`, `super` | Same | `identifier` | `name` string |
+| Identifier | `name`, `self` | `name`, `this`, `super` | Same | `identifier` | `name` string; Rust path-root `super::` is not an identifier (see keyword matrix) |
 | Literal | `"s"`, `'c'`, `1`, `1.5`, `true`, `b"..."` | `"s"`, `1`, `1.5`, `true`, `null`, `/re/` | Same | `literal` | `kind` = `string`/`number`/`boolean`/`null`/`char`/`regex`; `value` raw source text |
 | Template string | — (`format!` is a macro invocation) | `` `text ${expr}` `` | Same | `template_string` | `parts` list of literal fragments and expressions |
 | Array literal | `[a, b]`; `vec![...]` stays a macro | `[a, b]` | Same | `array_literal` | `elements` list |
 | Object / struct literal | `Type { field: value }` | `{ key: value, key, [computed]: v, ...spread }` | Same | `object_literal` | `properties` list of `property`, optional `type_name` (Rust) |
 | Property | `field: value` | `key: value`, shorthand `key`, computed `[expr]` | Same | `property` | `key`, `value`, `shorthand`, `computed`; spread properties are a gap |
-| Call | `f(args)`, `x.f(args)` | `f(args)`, `x.f(args)`, `f<T>(args)` | Same | `call_expression` | `callee`, `arguments`, `type_arguments`; method calls use a `member_expression` callee |
+| Call | `f(args)`, `x.f(args)` | `f(args)`, `x.f(args)`, `f<T>(args)`, `f?.(args)` | Same | `call_expression` | `callee`, `arguments`, `type_arguments`; method calls use a `member_expression` callee; TS/JS optional call `f?.(args)` has no optional field and is a coverage gap (`unknown`) |
 | Member access | `x.f` | `x.f`, `x?.f` | Same | `member_expression` | `object`, `property`, `optional` |
 | Index | `x[i]` | `x[i]` | Same | `index_expression` | `object`, `index`; optional `x?.[i]` is a gap |
-| Binary operators | `a + b`, `a == b`, `a && b`, `a as T` (cast) | `a + b`, `a == b`, `a && b`, `a in b`, `a instanceof B` | Same | `binary_expression` | `operator`, `left`, `right` |
+| Binary operators | `a + b`, `a == b`, `a && b` | `a + b`, `a == b`, `a && b`, `a in b`, `a instanceof B` | Same | `binary_expression` | `operator`, `left`, `right`; Rust `as` casts lower to `cast_expression` |
 | Unary operators | `!x`, `-x`, `*p`, `&x`, `&mut x` | `!x`, `-x`, `typeof x`, `delete o.x`, `void x` | Same | `unary_expression` | `operator`, `operand`, `prefix` |
 | Update operators | — | `x++`, `++x`, `x--`, `--x` | Same | `update_expression` | `operator` (`++`/`--`), `operand`, `prefix` |
 | `new` | — | `new C(args)` | Same | `new_expression` | `constructor`, `arguments`, `type_arguments` |
-| `await` / `yield` | `expr.await` | `await expr`, `yield expr` | Same | `await_expression`, `yield_expression` | `expression` |
+| `await` / `yield` | `expr.await` | `await expr`, `yield expr`, `yield* expr` | Same | `await_expression`, `yield_expression` | `expression`; TS/JS `yield*` delegation has no field and is a coverage gap (`unknown`) |
 | Macro invocation | `name!(...)`, `name![...]`, `name!{...}` | — | — | `macro_invocation` | `name`, `arguments` (raw text), `delimiter` (`()`/`[]`/`{}`) |
 | JSX | — | `<Tag attr={v}>...</Tag>`, `<>...</>` | `.jsx` files | `jsx_element`, `jsx_attribute`, `jsx_expression` (extensions) | `tag`, `attributes`, `children`; fragments/spreads may lower to `unknown` |
 | Comment | `//`, `///`, `//!`, `/* */`, `/** */` | `//`, `/* */`, `/** */` | Same | `comment` | `kind` = `line`/`block`/`doc`, `text`; collected in `program.comments` |
@@ -124,7 +125,7 @@ syntax minus type-only syntax; cells calling out differences are explicit.
 | --- | --- | --- | --- | --- |
 | Binding identifier | `x`, `mut x`, `ref x` | `x` | `identifier_pattern` | `name`, `mutable`; Rust `ref` is a gap |
 | Wildcard | `_` | `_` is an ordinary identifier | `wildcard_pattern` | No fields |
-| Literal pattern | `1`, `"a"`, `true` | — (defaults/expressions not literal patterns) | `literal_pattern` | `literal` |
+| Literal pattern | `1`, `"a"`, `true` | Literal `case` expressions in `match_arm` | `literal_pattern` | `literal`; TS `default:` arms use `wildcard_pattern` |
 | Tuple pattern | `(a, b)` | — | `tuple_pattern` | `elements` |
 | Array / slice pattern | `[a, b, ..rest]` | `[a, b, ...rest]` | `array_pattern` | `elements` |
 | Object pattern | — (struct pattern) | `{ a, b: c, ...rest }` | `object_pattern` | `properties`, `rest` |
@@ -177,6 +178,9 @@ v0.1.0 limits; see [Coverage gaps](#coverage-gaps).
 | `trait` | `trait T: Super { ... }` | `interface_definition` | Modeled |
 | `type` | `type A = T;`, associated types | `type_alias`; associated types approximated | Modeled / Gap |
 | `unsafe` | `unsafe fn`, `unsafe { }`, `unsafe trait`/`impl` | Dropped | Gap |
+| `union` (weak) | `union U { ... }` | `unknown` | Gap |
+| `raw` (weak) | `&raw const x`, `&raw mut x` | `unary_expression(operator = "&raw const" \| "&raw mut")` | Modeled |
+| `safe` (weak) | `extern "C" { safe fn ... }`, `safe static` | Dropped | Gap |
 | `use` | `use path::{a, b as c, *};` | `import_statement`, `import_specifier` | Modeled |
 | `where` | `where T: Bound` | Dropped | Gap |
 | `while` | `while cond { }`, `while let` | `loop_statement(kind = "while")`; `while let` pattern binding is a gap | Modeled / Gap |
@@ -184,7 +188,7 @@ v0.1.0 limits; see [Coverage gaps](#coverage-gaps).
 | `?` | `expr?` | `try_expression` | Modeled |
 | `!` | macro invocation `name!` | `macro_invocation` | Modeled |
 | `#[...]` / `#![...]` | attributes | `attribute` | Modeled |
-| `=>` | match arm, closure/type? | inside `match_expression` / `match_arm` (no separate node) | Modeled |
+| `=>` | match arm separator | inside `match_expression` / `match_arm` (no separate node); `macro_rules!` arms are unmodeled (`unknown`) | Modeled |
 | `..` / `..=` | ranges, rest patterns | `rest_pattern` in patterns; range expressions are a gap | Modeled / Gap |
 | `&` / `&mut` / `*` | borrow / deref | `unary_expression(operator = "&" \| "&mut" \| "*")` | Modeled |
 | `\|` | closure parameter list, or-patterns | `lambda_expression.parameters`, `or_pattern` | Modeled |
@@ -199,6 +203,7 @@ v0.1.0 limits; see [Coverage gaps](#coverage-gaps).
 | `asserts` / `is` | type predicates | — | `unknown` | Gap |
 | `async` / `await` | `async function`, `async () =>`, `await expr` | Same | `.async` fields, `await_expression` | Modeled |
 | `boolean`/`number`/`string`/`object`/`unknown`/`never`/`void`/`bigint`/`symbol` | keyword types | — | `type_reference` | Modeled |
+| `null`/`undefined`/`this` (type position) | keyword/this types | — | `type_reference` | Modeled (`this` type is an approximation) |
 | `break` / `continue` | `break label;`, `continue label;` | Same | `break_statement` / `continue_statement` | Modeled |
 | `case` / `default` | `switch` cases, default | Same | `match_expression`, `match_arm` | Modeled (non-literal case expression is a gap) |
 | `catch` / `finally` / `try` / `throw` | `try`/`catch`/`finally`, `throw` | Same | `try_statement`, `catch_clause`, `throw_statement` | Modeled |
@@ -233,8 +238,8 @@ v0.1.0 limits; see [Coverage gaps](#coverage-gaps).
 | `unique` | `unique symbol` | — | `unknown` | Gap |
 | `var` | `var x` | Same | `variable_declaration(kind = "var")` | Modeled |
 | `with` | `with (o) { }` | Same | `unknown` | Gap |
-| `yield` | `yield expr` | Same | `yield_expression` | Modeled |
-| `?.` | optional chaining | Same | `member_expression(optional = true)` | Modeled (optional index access is a gap) |
+| `yield` | `yield expr`, `yield* expr` | Same | `yield_expression` | Modeled (`yield*` delegation is a gap) |
+| `?.` | optional chaining (`a?.b`, `a?.[i]`, `f?.()`) | Same | `member_expression(optional = true)` | Modeled for member access; optional index access and optional calls are gaps |
 | `??` / `??=` | nullish coalescing | Same | `binary_expression` / `assignment` operator text | Modeled |
 | `!` (postfix) | non-null assertion `x!` | — | `unknown` | Gap |
 | `...` | spread in calls/arrays/objects, rest patterns | Same | `rest_pattern` in patterns; spread expressions are a gap | Modeled / Gap |
@@ -284,6 +289,9 @@ Rules that depend on them should use `unknown` nodes or avoid relying on their s
 - Re-export visibility (`pub use`) and crate-level inner attributes may lose placement.
 - `ref` bindings and `&mut` type parity are not modeled; `mutable` is preserved on identifier
   patterns, variables, and parameters.
+- Weak keywords: `union` items lower to `unknown`; `raw` borrows (`&raw const`/`&raw mut`) lower to
+  `unary_expression` with operator text `"&raw const"`/`"&raw mut"`; `safe` qualifiers in extern
+  blocks are dropped; `'static` lifetime positions are dropped.
 - Enum variant payload fields and associated types are approximated as `unknown` or omitted.
 
 **TypeScript / JavaScript**
@@ -296,6 +304,10 @@ Rules that depend on them should use `unknown` nodes or avoid relying on their s
   dropped; member visibility is recorded on `visibility`.
 - Optional parameters and optional properties are not represented as a dedicated field (a `?`
   marker on a parameter is not preserved in `parameter`).
+- Optional calls (`f?.(args)`) and optional index access (`x?.[i]`) have no call/index optional
+  field; `yield*` delegation has no delegation field; `for await...of` has no async loop marker;
+  `using` and `await using` declarations are not represented in `variable_declaration.kind`. These
+  forms lower to `unknown` or the nearest node and are not modeled.
 - CommonJS `require()` calls remain `call_expression` (not `import_statement`), and
   `module.exports` / `exports.x` assignments remain `assignment` (not `export_statement`).
 - JSX is represented only with the `jsx_*` extension kinds; JSX fragments and spread attributes may
@@ -309,8 +321,9 @@ Rules that depend on them should use `unknown` nodes or avoid relying on their s
 - Prefer UAST node patterns when one rule should match several languages; for example
   `function_definition(name = identifier(name = r"^_.*"))` works for Rust, TypeScript, and JavaScript.
 - Use language-tagged snippets (`rust"..."`, `typescript"..."`, `javascript"..."`) to express
-  language idioms. Bare backtick snippets are valid only when the rule's effective language set has
-  exactly one language.
+  language idioms; a language-tagged snippet matches only files of its language. Bare backtick
+  snippets are valid only when the rule's effective language set has exactly one code language and
+  snippets are not used in data/markup rules.
 - Rules that match extension kinds (`rust_impl_block`, `jsx_element`) should list the matching
   language in `languages` metadata.
 - Validate cross-language assumptions against the matrices above; bodies and type syntax often differ

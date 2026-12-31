@@ -36,7 +36,7 @@ identifiers in `profile` metadata.
 
 | Token | Lexeme | Notes |
 | --- | --- | --- |
-| `METAVAR` | `$` followed by `[A-Za-z_][A-Za-z0-9_]*`, or `${` `[A-Za-z_][A-Za-z0-9_]*` `}` | `$message`, `${name}Class`; binds or references a capture |
+| `METAVAR` | `$` followed by `[A-Za-z_][A-Za-z0-9_]*`, or `${` `name` `}` where `name` matches `[A-Za-z_][A-Za-z0-9_]*` and is not `_` | `$message`, `${name}Class`; binds or references a capture |
 | `ANON_METAVAR` | `$_` | Anonymous capture; matches without binding |
 | `SPREAD_METAVAR` | `$...` | Spread capture; zero or more nodes where a list is accepted |
 
@@ -44,7 +44,7 @@ identifiers in `profile` metadata.
   node, the document root `document` node, and the current repository-relative path.
 - Metavariables whose name starts with `bantay_` (`$bantay_*`) are reserved for the implementation.
 - `$name` and `${name}` are equivalent naming forms; the braced form disambiguates a name adjacent
-  to identifier characters. `${_}` is not valid (use `$_`).
+  to identifier characters. `${_}` is not a valid metavariable (use `$_`); it is a lexical error.
 - In path patterns, `{name}` captures bind the metavariable `$name`; they are not separate tokens.
 - A `$` not followed by a valid metavariable form is a lexical error.
 
@@ -72,7 +72,7 @@ Any other escape sequence is a lexical error, as is an unescaped newline inside 
 
 | Token | Lexeme | Notes |
 | --- | --- | --- |
-| `SNIPPET` | `` `...` `` | Target-language code; may span multiple lines; allowed only when the rule's effective language set has exactly one language |
+| `SNIPPET` | `` `...` `` | Target-language code; may span multiple lines; allowed only in code-family rules when the rule's effective language set has exactly one code language |
 | `LANGUAGE_SNIPPET` | `rust"..."`, `typescript"..."`, or `javascript"..."` (no whitespace between the language ID and `"`) | Target-language code tagged with its language; single-line; valid in multi-language rules and anywhere a snippet is accepted |
 
 Inside a backtick snippet:
@@ -81,7 +81,8 @@ Inside a backtick snippet:
   backslashes are literal characters passed to the target-language parser.
 - Unescaped `$name`, `${name}`, `$_`, and `$...` are metavariable placeholders extracted before the
   snippet is parsed in the target language.
-- Unescaped `//`, `/*`, backticks, and keywords are target-language text, not DSL syntax.
+- Unescaped `//`, `/*`, and keywords are target-language text, not DSL syntax. A backtick must be
+  escaped as `\``; the escaped backtick becomes a target-language backtick.
 
 Inside a language-tagged snippet:
 
@@ -115,7 +116,7 @@ Both snippet forms are lowered to the [UAST](https://github.com/karlrobeck/banta
 - Path-pattern contents are interpreted by the path matcher: literals, `*`, `?`, `**` segments,
   `{a,b}` alternations, and `{name}` captures.
 - Escapes recognized by the lexer: `\"`, `\\`, `\*`, `\?`, `\{`, `\}`, `\[`, `\]`; any other
-  escape is a lexical error.
+  escape is a lexical error (not a validation error; path-pattern semantic validation happens later).
 - Raw newlines are not allowed.
 - The full semantics, capture rules, and validation rules are in
   [File conventions](https://github.com/karlrobeck/bantay/wiki/Language-File-Conventions).
@@ -200,8 +201,8 @@ files:
 ## Disambiguation and longest match
 
 1. At `/`: `//` and `/*` are comments; a single `/` is a reserved character and an error.
-2. At `$`: `${` opens a braced metavariable; `$...` is a spread; `$_` is anonymous; `$name` is a
-   named metavariable; any other continuation is a lexical error.
+2. At `$`: `${` opens a braced metavariable (whose name cannot be `_`); `$...` is a spread; `$_`
+   is anonymous; `$name` is a named metavariable; any other continuation is a lexical error.
 3. At `r`, `p`, `jp`, or `xp` immediately followed by `"`: lex a `REGEX`, `PATH_PATTERN`,
    `JSONPATH`, or `XPATH` respectively. Otherwise lex an `IDENT`.
 4. At an identifier immediately followed by `"`: if the identifier is a code language ID
@@ -220,9 +221,9 @@ files:
 | --- | --- |
 | Unterminated string, snippet, language snippet, regex, path pattern, JSONPath, XPath, or block comment | `"open`, `` `open ``, `r"open`, `jp"$.a`, `xp"//a`, `/* open` |
 | Invalid escape sequence | `"\q"`, `p"\d"` |
-| Invalid metavariable | `$1`, `$`, `${}` |
+| Invalid metavariable | `$1`, `$`, `${}`, `${_}` |
 | Unknown or reserved character outside literals | `;`, `:`, `@`, `?`, `#`, bare `/` |
-| Raw newline inside a single-line literal | `"line\nbreak"` written across lines, `p"a\nb"` literally |
+| Raw newline inside a single-line literal | a string, regex, path, JSONPath, or XPath literal split across lines |
 | Invalid Unicode scalar escape | `"\u{110000}"` |
 
 Semantic validation of path patterns (empty patterns, absolute paths, `.`/`..` segments, invalid

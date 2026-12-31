@@ -86,12 +86,14 @@ report one diagnostic per violation. They are independent of bundled profiles; s
 | --- | --- | --- | --- |
 | `include` | list of strings | yes | Repository-relative globs selecting data files to validate |
 | `file` | string | yes | Repository-relative path to the JSON Schema file |
-| `dialect` | string | no | `"2020-12"` or `"draft-07"`; inferred from `$schema`, else `"2020-12"` |
+| `dialect` | string | no | `"2020-12"`, `"draft-07"`, or `"draft-04"`; inferred from `$schema`, else `"2020-12"` |
 | `level` | string | no | Diagnostic level (`"error"`, `"warn"`, `"info"`, `"hint"`); default `"error"` |
 
 - Entries are evaluated in declaration order; the first matching entry applies to a file.
 - Matching files in code or markup families are ignored.
-- Each document in a YAML multi-document file is validated separately.
+- Each document in a YAML multi-document file is validated separately against the same entry's
+  schema; mixed-kind Kubernetes streams therefore need per-kind `schema(...)` rules instead of one
+  entry covering the whole stream.
 - Violations report a diagnostic at the invalid node's span with the JSON Pointer in the message.
 - Schema files and their `$ref`s must stay inside the repository root; remote schema URLs are
   invalid. Missing or malformed schema files are configuration errors.

@@ -21,8 +21,8 @@ selectors and node patterns instead.
   backslashes are passed through verbatim.
 - **Language-tagged snippets** use a code language identifier immediately followed by a
   double-quoted string, for example `typescript"console.log($message)"`. They may appear in rules
-  that target several code languages. Escapes are `\"`, `\$`, and `\\`; all other backslashes are
-  passed through verbatim. They are single-line.
+  that target several code languages, and match only files of their tagged language. Escapes are
+  `\"`, `\$`, and `\\`; all other backslashes are passed through verbatim. They are single-line.
 
 ```bantay
 rule no_eval {
@@ -170,8 +170,8 @@ the top-level pattern, a node field value, or the right-hand side of `<:`.
 
 | Selector | Family | Dialect |
 | --- | --- | --- |
-| `jp"..."` | data (`json`, `yaml`, `toml`) | RFC 9535 JSONPath plus key extensions (`~`, `@property`/`@key`, `@path`) |
-| `xp"..."` | markup (`xml`, `html`) | XPath 1.0 subset |
+| `jp"..."` | data (`json`, `yaml`, `toml`) | RFC 9535 JSONPath plus bantay key extensions (`~`, `@property`/`@key`, `@path`) |
+| `xp"..."` | markup (`xml`, `html`) | XPath 1.0 subset with document-root namespace resolution |
 
 - **Subject.** At top level the selector subject is the document subject: each YAML document root
   value (or the single root value for JSON/TOML) for data, and the `document` node for markup.
@@ -180,27 +180,33 @@ the top-level pattern, a node field value, or the right-hand side of `<:`.
 - **Matches.** A selector matches each selected UAST node in document order; `as $x` binds each
   selected node in turn. A selector that selects nothing does not match. To report a missing member,
   bind the parent and negate a relative selector: `! $parent <: jp"$.summary"`.
-- **Spans.** Selector results are UAST nodes with spans, so `register_diagnostic(span = $node, ...)`
-  works. JSONPath `~` returns scalar key nodes whose span covers the property name; XPath attribute
-  results are `attribute` nodes with spans.
+- **Spans.** Selector results are backing raw UAST nodes with spans, so
+  `register_diagnostic(span = $node, ...)` works. JSONPath `~` returns scalar key nodes whose span
+  covers the property name; XPath attribute results are `attribute` nodes with spans. Node patterns
+  and conditions on a selector-bound value inspect its raw fields (aliases, `<<`, duplicate entries,
+  and `$ref` mappings remain visible; a resolved alias/merge/`$ref` value binds the raw target node).
 - **Escapes.** Selector literals are single-line and recognize only `\"`; use single-quoted strings
   inside selector bodies (`jp"$.paths.*[?(@property == 'get')]"`).
-- **JSONPath key extensions.** `~` at the end of a query returns member-name nodes instead of
-  values. Inside filters, `@property` (alias `@key`) is the current member name or array index, and
-  `@path` is the normalized path of the current node. Standard RFC 9535 filters, slices, unions, and
-  functions (`length`, `count`, `match`, `search`, `value`) are supported. Other JSONPath Plus
-  extensions (`^`, type selectors, custom functions/sandboxes) are not part of v0.1.0.
-- **Data view.** Selectors read the resolved data view: YAML anchors/aliases/merge keys are
-  expanded and TOML tables/dotted keys are normalized. Raw UAST node patterns still see aliases,
-  `<<`, duplicate keys, and `$ref` mappings. With `resolve_refs = true`, `$ref` mappings are resolved
-  in the data view (internal JSON Pointer and repo-relative files; see
+- **JSONPath extensions.** `~` at the end of a query returns member-name nodes instead of values.
+  Inside filters, `@property` (with bantay alias `@key`) is the current member name or array index,
+  and `@path` is the normalized path of the current node. `@key` is a bantay alias, not a JSONPath
+  Plus variable. Standard RFC 9535 filters, slices, unions, and functions (`length`, `count`,
+  `match`, `search`, `value`) are supported. Out of scope for v0.1.0: all other JSONPath Plus
+  extensions, including `^`, `@parent`, `@parentProperty`, `@root`, type selectors, backtick
+  escaping, and custom functions/sandboxes.
+- **Data view.** Selectors traverse the resolved data view: YAML anchors/aliases/merge keys are
+  expanded and TOML tables/dotted keys are normalized. With `resolve_refs = true`, `$ref` mappings
+  are resolved in the data view (internal JSON Pointer and repo-relative files; see
   [Profiles](https://github.com/karlrobeck/bantay/wiki/Language-Profiles)).
-- **XPath subset.** Supports child/descendant/parent/ancestor/self/attribute axes, node tests
-  (`*`, element names, `@name`, `text()`, `comment()`, `node()`), predicates, boolean/relational
-  operators, and the functions listed in
-  [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats). XML
-  namespace prefixes resolve against in-scope declarations; HTML uses the HTML5 parsed tree (implied
-  `html`/`head`/`body` elements included, tag/attribute names lowercased).
+- **XPath subset.** Supports child, descendant, descendant-or-self, parent, ancestor,
+  ancestor-or-self, self, attribute, following-sibling, and preceding-sibling axes; node tests
+  (`*`, element names, `@name`, `@*`, `text()`, `comment()`, `processing-instruction()`, `node()`);
+  predicates; boolean/relational operators; and the functions listed in
+  [Document formats](https://github.com/karlrobeck/bantay/wiki/Language-Document-Formats). Namespace
+  prefixes resolve from the document root's in-scope declarations as a bantay extension (undeclared
+  prefixes are errors; use `local-name()` for locally declared prefixes). HTML uses the HTML5
+  recovered tree (implied `html`/`head`/`body` elements included, HTML-namespace tag/attribute names
+  lowercased, foreign content handled per HTML5).
 
 ```bantay
 rule openapi_operation_summary {
@@ -245,9 +251,10 @@ The full selector dialects, YAML multi-document behavior, and parser differences
 
 ## Schema validation
 
-`schema(file = p"...", dialect = "...")` is a built-in pattern for data-family rules. It matches a
-data node when the node's data-view value validates against the repository-local JSON Schema file.
-`file` is required and repository-relative; `dialect` is optional (`"2020-12"` or `"draft-07"`) and
+`schema(file = p"...", dialect = "...")` is a built-in pattern for data-family rules. It is valid
+only in pattern positions (not as a bare condition). It matches a data node when the node's
+data-view value validates against the repository-local JSON Schema file. `file` is required and
+repository-relative; `dialect` is optional (`"2020-12"`, `"draft-07"`, or `"draft-04"`) and
 defaults to the schema's `$schema` dialect, else `"2020-12"`. Schema `$ref`s resolve relative to the
 schema file within the repository root; remote schema references are invalid. The predicate reports
 nothing by itself: negate it in a condition and register a diagnostic.
@@ -378,8 +385,9 @@ values and assignments, not a node pattern.
 
 ## Rewrites and fixes
 
-- `pattern => replacement` rewrites each matched source span using `replacement`. The replacement is
-  a snippet, a metavariable bound to a snippet or text, or a language-tagged snippet.
+- `pattern => replacement` rewrites each matched source span using `replacement`. The replacement
+  must be a snippet (including a metavariable bound to a snippet or text), a language-tagged snippet,
+  or a metavariable; no other pattern forms are valid replacement syntax.
 - `pattern => .` deletes the matched span.
 - Rewrites are usable anywhere a pattern or condition is valid inside code-family rules. In a
   `where` block the left side must be a metavariable: `$call => `logger.info($message)``.
@@ -452,6 +460,8 @@ path pattern language, capture rules, and file-rule semantics.
 - Strings are double-quoted literals with escapes (`\"`, `\\`, `\n`, `\r`, `\t`, `\0`, `\u{HEX}`).
 - Numbers are integers (`10`) or decimals (`1.5`); a leading `-` makes a negative number.
 - Booleans are `true` and `false`; the null value is `null`.
-- Lists are written `[...]` and may contain values, patterns, or metavariables. List indexing uses
-  `$list[0]`; negative indices count from the end. `$list += value` appends to a list.
+- Value lists are written `[...]` and contain values or metavariables. Pattern lists (in pattern
+  positions) may contain any pattern, including regexes, snippets, selectors, node patterns, and
+  combinators. List indexing uses `$list[0]`; negative indices count from the end. `$list += value`
+  appends to a list.
 - Lists are matched with the list quantifiers `any { ... }`, `some { ... }`, and `every { ... }`.

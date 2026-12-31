@@ -2,7 +2,7 @@
 
 These examples target `typescript` and/or `javascript`. The node kinds used here are defined in
 [UAST](https://github.com/karlrobeck/bantay/wiki/Reference-UAST) and mapped for these languages in
-[Supported languages](https://github.com/karlrobeck/bantay/wiki/Reference-Languages#typescript-and-javascript-mapping).
+[Supported languages](https://github.com/karlrobeck/bantay/wiki/Reference-Languages#syntax-to-uast-matrix-rust-typescript-javascript).
 
 ## Replace `console.log` in both languages
 
@@ -153,4 +153,5 @@ exclude = ["dist/**", "generated/**", "node_modules/**"]
 ```
 
 Selected files for pattern rules are those matching `include` (default all), not matching `exclude`,
-not Git-ignored, and in a language allowed by the rule and configuration.
+not `.git/` entries, not Git-ignored when the root is inside a Git worktree, and in a language
+allowed by the rule and configuration.
