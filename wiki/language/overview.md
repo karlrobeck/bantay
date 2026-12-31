@@ -149,7 +149,9 @@ report through `register_diagnostic(path = ..., ...)`; layout requirements repor
 an item is missing. Only code-family rules support fixes (`=>`, `fix_kind`); document, file, and
 layout rules are diagnostics-only in v0.1.0. Malformed JSON, YAML, TOML, and XML documents report
 parse diagnostics and are skipped by pattern rules; HTML5 parse errors report diagnostics but the
-recovered tree is still evaluated.
+recovered tree is still evaluated. Code rules evaluate each file independently and match raw import
+nodes rather than resolved module targets; cross-file dependency analysis is not part of v0.1.0
+(see [Rules](https://github.com/karlrobeck/bantay/wiki/Language-Rules#import-and-dependency-limitations)).
 
 ## Terms
 

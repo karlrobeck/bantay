@@ -2,7 +2,7 @@
 
 This page collects the specifications, language references, tooling documentation, and prior art that
 ground the bantay v0.1.0 language specification. Links were collected and verified during the
-documentation accuracy review (issue #7).
+documentation accuracy and dependency-analysis reviews.
 
 ## JSON, JSONPath, and JSON Schema
 
@@ -103,6 +103,13 @@ documentation accuracy review (issue #7).
 - [Tree-sitter](https://tree-sitter.github.io/tree-sitter/)
 - [Spectral rules](https://github.com/stoplightio/spectral/blob/develop/docs/guides/4a-rules.md)
 - [Redocly configurable rules](https://redocly.com/docs/cli/rules/configurable-rules)
+
+## Dependency analysis
+
+- [dependency-cruiser rules reference](https://github.com/sverweij/dependency-cruiser/blob/main/doc/rules-reference.md)
+- [ESLint `no-restricted-imports`](https://eslint.org/docs/latest/rules/no-restricted-imports)
+- [import-linter contract types](https://import-linter.readthedocs.io/en/stable/contract_types.html)
+- [Nx enforce module boundaries](https://nx.dev/docs/core-features/code-organization/enforce-module-boundaries)
 
 ## GitHub documentation
 
